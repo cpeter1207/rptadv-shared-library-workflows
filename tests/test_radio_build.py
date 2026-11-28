@@ -11,6 +11,8 @@ from pathlib import Path
 
 ACTION = Path(__file__).resolve().parents[1] / "actions/install-candidate-dependencies"
 PIN = "83c715249516b176fca0297bffb2b145e98c8d27"
+SPEAKER = "9447081cccb62c4a46e53e174be56777b255c870"
+GPIO = "66726ead2d43945d9e6e090d369288d950bba754"
 
 
 class RadioBuild(unittest.TestCase):
@@ -23,22 +25,28 @@ bash() {
   test "$1" = "$action_directory/bootstrap-radio.sh" && test "$2" = "$destination/bootstrap"
   mkdir -p "$2"
   touch "$2/radio-prerequisite.deb"
+  printf '%s\n' "${@:4}" > "$destination/groups"
 }
 apt-get() { echo "$*"; }
 """
-        for repository, revision, expected in (
-            ("librptadvradio", PIN, True),
-            ("librptadvradio", "0" * 40, False),
-            ("USBRadioPlus", PIN, False),
+        for rows, expected in (
+            ([("librptadvradio", PIN)], ["radio"]),
+            ([("librptadvradio", SPEAKER)], ["radio"]),
+            ([("rptadv-gpio-adapter", GPIO)], ["gpio"]),
+            ([("librptadvradio", SPEAKER), ("rptadv-gpio-adapter", GPIO)], ["radio", "gpio"]),
+            ([("librptadvradio", "0" * 40)], []),
+            ([("USBRadioPlus", PIN), ("rptadv-gpio-adapter", PIN)], []),
         ):
-            with self.subTest(repository=repository, revision=revision), tempfile.TemporaryDirectory() as work:
+            with self.subTest(rows=rows), tempfile.TemporaryDirectory() as work:
                 manifest = Path(work) / "manifest.json"
-                manifest.write_text(json.dumps([{"repository": repository, "sha": revision}]))
+                manifest.write_text(json.dumps([{"repository": repo, "sha": sha} for repo, sha in rows]))
                 result = subprocess.run(
                     ["bash", "-ec", mocks + setup],
                     env=dict(os.environ, manifest=str(manifest), destination=work, action_directory=str(ACTION)),
                     capture_output=True, text=True, check=True,
                 )
+                selector = Path(work) / "groups"
+                self.assertEqual(selector.read_text().splitlines() if selector.exists() else [], expected)
                 self.assertEqual(
                     result.stdout.strip(),
                     f"install --reinstall --allow-downgrades -y {work}/bootstrap/radio-prerequisite.deb"
@@ -47,7 +55,8 @@ apt-get() { echo "$*"; }
 
     def test_only_reviewed_radio_pin_selects_native_compiler_builder(self):
         source = (ACTION / "build.sh").read_text()
-        script = source.split('    cd "$directory"\n', 1)[1].split("\n  )", 1)[0]
+        pins = source[source.index("radio_external_tone="):source.index("groups=()")]
+        script = pins + source.split('    cd "$directory"\n', 1)[1].split("\n  )", 1)[0]
         mocks = """
 bash() { echo "$*"; }
 mk-build-deps() { echo normal; }
@@ -56,6 +65,9 @@ dpkg-buildpackage() { echo package; }
         for repo, revision, arch, expected in (
             ("librptadvradio", PIN, "amd64", "/action/build-radio.sh amd64 /tmp"),
             ("librptadvradio", PIN, "arm64", "/action/build-radio.sh arm64 /tmp"),
+            ("librptadvradio", SPEAKER, "amd64", "/action/build-radio.sh amd64 /tmp"),
+            ("librptadvradio", SPEAKER, "arm64", "/action/build-radio.sh arm64 /tmp"),
+            ("rptadv-gpio-adapter", GPIO, "amd64", "normal\npackage"),
             ("librptadvradio", "0" * 40, "amd64", "normal\npackage"),
             ("USBRadioPlus", PIN, "amd64", "normal\npackage"),
         ):
@@ -75,6 +87,23 @@ dpkg-buildpackage() { echo package; }
                     text=True,
                 )
                 self.assertEqual(result.stdout.strip(), expected)
+
+    def test_signed_signaling_pair_for_each_gpio_architecture(self):
+        source = (ACTION / "bootstrap-radio.sh").read_text()
+        selection = source.split("temporary=$(mktemp -d)", 1)[0]
+        for arch in ("amd64", "arm64"):
+            for groups in (["gpio"], ["radio", "gpio"]):
+                with self.subTest(arch=arch, groups=groups):
+                    result = subprocess.run(
+                        ["bash", "-ec", selection + 'printf "%s\n" "${packages[@]}"', "test", "/tmp", arch, *groups],
+                        capture_output=True, text=True, check=True,
+                    )
+                    packages = result.stdout.splitlines()
+                    self.assertEqual(len(packages), 2 if groups == ["gpio"] else 10)
+                    self.assertEqual(packages[-2:], [
+                        f"librptadvsignaling1:{arch}=0.1.0~alpha1-1",
+                        f"librptadvsignaling-dev:{arch}=0.1.0~alpha1-1",
+                    ])
 
     def test_verified_native_compiler_and_original_dependency_fences(self):
         non_rust = (
