@@ -8,12 +8,15 @@ destination=$2
 export PATH="/opt/cargo/bin:/opt/rpt-advanced-quality/bin:/opt/usbradioplus-quality/bin:$PATH"
 export DEBIAN_FRONTEND=noninteractive DEB_BUILD_OPTIONS=nocheck CARGO_BUILD_JOBS=2
 apt-get update
-apt-get install -y ca-certificates curl git jq build-essential devscripts equivs
+apt-get install -y ca-certificates curl git gnupg jq build-essential devscripts equivs
 # Pins are data, not shell: reject moving refs, unexpected repositories and package names.
 action_directory=$(cd "$(dirname "$0")" && pwd)
 jq -e -f "$action_directory/manifest.jq" "$manifest" >/dev/null
 workspace=$(mktemp -d)
 trap 'rm -rf -- "$workspace"' EXIT
+if jq -e 'any(.[]; .repository == "librptadvradio" and .sha == "83c715249516b176fca0297bffb2b145e98c8d27")' "$manifest" >/dev/null; then
+  bash "$action_directory/bootstrap-radio.sh" "$destination/bootstrap" "$(dpkg --print-architecture)"
+fi
 architecture=$(dpkg --print-architecture)
 # Callers may supply trusted released runtimes needed to install a source candidate.
 bootstrap_packages=("$destination"/bootstrap/*.deb)

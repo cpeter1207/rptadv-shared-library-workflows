@@ -1,5 +1,6 @@
 """Pinned radio candidates need their declared native compiler, not Debian 1.85."""
 
+import json
 import os
 import subprocess
 import tempfile
@@ -13,6 +14,37 @@ PIN = "83c715249516b176fca0297bffb2b145e98c8d27"
 
 
 class RadioBuild(unittest.TestCase):
+    def test_radio_bootstrap_is_installed_before_candidate_builds(self):
+        source = (ACTION / "build.sh").read_text()
+        setup = source.split('trap \'rm -rf -- "$workspace"\' EXIT\n', 1)[1]
+        setup = setup.split("while IFS= read -r dependency;", 1)[0]
+        mocks = """
+bash() {
+  test "$1" = "$action_directory/bootstrap-radio.sh" && test "$2" = "$destination/bootstrap"
+  mkdir -p "$2"
+  touch "$2/radio-prerequisite.deb"
+}
+apt-get() { echo "$*"; }
+"""
+        for repository, revision, expected in (
+            ("librptadvradio", PIN, True),
+            ("librptadvradio", "0" * 40, False),
+            ("USBRadioPlus", PIN, False),
+        ):
+            with self.subTest(repository=repository, revision=revision), tempfile.TemporaryDirectory() as work:
+                manifest = Path(work) / "manifest.json"
+                manifest.write_text(json.dumps([{"repository": repository, "sha": revision}]))
+                result = subprocess.run(
+                    ["bash", "-ec", mocks + setup],
+                    env=dict(os.environ, manifest=str(manifest), destination=work, action_directory=str(ACTION)),
+                    capture_output=True, text=True, check=True,
+                )
+                self.assertEqual(
+                    result.stdout.strip(),
+                    f"install --reinstall --allow-downgrades -y {work}/bootstrap/radio-prerequisite.deb"
+                    if expected else "",
+                )
+
     def test_only_reviewed_radio_pin_selects_native_compiler_builder(self):
         source = (ACTION / "build.sh").read_text()
         script = source.split('    cd "$directory"\n', 1)[1].split("\n  )", 1)[0]
