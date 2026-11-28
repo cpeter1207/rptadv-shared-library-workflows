@@ -1,9 +1,26 @@
 #!/usr/bin/env bash
-# Stage release pairs required before compiling radio 83c7152 in either consumer.
+# Stage signed release pairs required by the selected radio and GPIO source candidates.
 set -euo pipefail
 destination=$1
 architecture=$2
 case "$architecture" in amd64|arm64) ;; *) exit 1 ;; esac
+shift 2
+packages=()
+for group in "$@"; do
+  case "$group" in
+    radio)
+      packages+=(librptadvctcss{2,-dev}":$architecture=0.1.0~alpha2-1"
+        librptadvdcs{1,-dev}":$architecture=0.1.0~alpha1-1"
+        librptadvsquelch{2,-dev}":$architecture=0.1.0~alpha2-1"
+        librptadv-samplerate-adapter{2,-dev}":$architecture=0.2.0~alpha3-1")
+      ;;
+    gpio)
+      packages+=(librptadvsignaling{1,-dev}":$architecture=0.1.0~alpha1-1")
+      ;;
+    *) exit 1 ;;
+  esac
+done
+(( ${#packages[@]} > 0 ))
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
 chmod 0755 "$temporary"
@@ -24,11 +41,7 @@ options=(-o "Dir::Etc::sourcelist=$temporary/sources.list"
 apt-get "${options[@]}" update
 (
   cd "$temporary/download"
-  apt-get "${options[@]}" download \
-    librptadvctcss{2,-dev}:"$architecture"=0.1.0~alpha2-1 \
-    librptadvdcs{1,-dev}:"$architecture"=0.1.0~alpha1-1 \
-    librptadvsquelch{2,-dev}:"$architecture"=0.1.0~alpha2-1 \
-    librptadv-samplerate-adapter{2,-dev}:"$architecture"=0.2.0~alpha3-1
+  apt-get "${options[@]}" download "${packages[@]}"
 )
 mkdir -p "$destination"
 cp "$temporary"/download/*.deb "$destination/"
