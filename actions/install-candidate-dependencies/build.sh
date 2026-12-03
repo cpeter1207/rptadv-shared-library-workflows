@@ -14,11 +14,8 @@ action_directory=$(cd "$(dirname "$0")" && pwd)
 jq -e -f "$action_directory/manifest.jq" "$manifest" >/dev/null
 workspace=$(mktemp -d)
 trap 'rm -rf -- "$workspace"' EXIT
-radio_external_tone=83c715249516b176fca0297bffb2b145e98c8d27
-radio_speaker=9447081cccb62c4a46e53e174be56777b255c870
 groups=()
-if jq -e --arg first "$radio_external_tone" --arg second "$radio_speaker" \
-  'any(.[]; .repository == "librptadvradio" and (.sha | IN($first, $second)))' "$manifest" >/dev/null; then
+if jq -e 'any(.[]; .repository == "librptadvradio")' "$manifest" >/dev/null; then
   groups+=(radio)
 fi
 if jq -e 'any(.[]; .repository == "rptadv-gpio-adapter" and .sha == "66726ead2d43945d9e6e090d369288d950bba754")' "$manifest" >/dev/null; then
@@ -44,9 +41,11 @@ while IFS= read -r dependency; do
   [[ "$(git -C "$directory" rev-parse HEAD)" == "$revision" ]]
   (
     cd "$directory"
-    if [[ "$repository" == librptadvschedule && "$revision" == 238811360fc34908a8ea9d4174bfe49d874d2a0e ]]; then
+    if [[ "$repository" == librptadvschedule && -f rust-toolchain.toml ]] &&
+      grep -Fxq 'channel = "1.93.0"' rust-toolchain.toml; then
       bash "$action_directory/build-schedule.sh" "$architecture" "$workspace"
-    elif [[ "$repository" == librptadvradio && ( "$revision" == "$radio_external_tone" || "$revision" == "$radio_speaker" ) ]]; then
+    elif [[ "$repository" == librptadvradio && -f rust-toolchain.toml ]] &&
+      grep -Fxq 'channel = "1.87.0"' rust-toolchain.toml; then
       bash "$action_directory/build-radio.sh" "$architecture" "$workspace"
     else
       mk-build-deps --install --remove --tool 'apt-get -y --no-install-recommends' debian/control

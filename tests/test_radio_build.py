@@ -34,7 +34,7 @@ apt-get() { echo "$*"; }
             ([("librptadvradio", SPEAKER)], ["radio"]),
             ([("rptadv-gpio-adapter", GPIO)], ["gpio"]),
             ([("librptadvradio", SPEAKER), ("rptadv-gpio-adapter", GPIO)], ["radio", "gpio"]),
-            ([("librptadvradio", "0" * 40)], []),
+            ([("librptadvradio", "0" * 40)], ["radio"]),
             ([("USBRadioPlus", PIN), ("rptadv-gpio-adapter", PIN)], []),
         ):
             with self.subTest(rows=rows), tempfile.TemporaryDirectory() as work:
@@ -53,31 +53,31 @@ apt-get() { echo "$*"; }
                     if expected else "",
                 )
 
-    def test_only_reviewed_radio_pin_selects_native_compiler_builder(self):
+    def test_radio_selects_its_pinned_compiler_from_fetched_source(self):
         source = (ACTION / "build.sh").read_text()
-        pins = source[source.index("radio_external_tone="):source.index("groups=()")]
-        script = pins + source.split('    cd "$directory"\n', 1)[1].split("\n  )", 1)[0]
+        script = source.split('    cd "$directory"\n', 1)[1].split("\n  )", 1)[0]
         mocks = """
 bash() { echo "$*"; }
 mk-build-deps() { echo normal; }
 dpkg-buildpackage() { echo package; }
 """
-        for repo, revision, arch, expected in (
-            ("librptadvradio", PIN, "amd64", "/action/build-radio.sh amd64 /tmp"),
-            ("librptadvradio", PIN, "arm64", "/action/build-radio.sh arm64 /tmp"),
-            ("librptadvradio", SPEAKER, "amd64", "/action/build-radio.sh amd64 /tmp"),
-            ("librptadvradio", SPEAKER, "arm64", "/action/build-radio.sh arm64 /tmp"),
-            ("rptadv-gpio-adapter", GPIO, "amd64", "normal\npackage"),
-            ("librptadvradio", "0" * 40, "amd64", "normal\npackage"),
-            ("USBRadioPlus", PIN, "amd64", "normal\npackage"),
+        for repo, channel, arch, expected in (
+            ("librptadvradio", "1.87.0", "amd64", "/action/build-radio.sh amd64 /tmp"),
+            ("librptadvradio", "1.87.0", "arm64", "/action/build-radio.sh arm64 /tmp"),
+            ("rptadv-gpio-adapter", "1.87.0", "amd64", "normal\npackage"),
+            ("librptadvradio", "1.88.0", "amd64", "normal\npackage"),
+            ("librptadvradio", None, "amd64", "normal\npackage"),
+            ("USBRadioPlus", "1.87.0", "amd64", "normal\npackage"),
         ):
-            with self.subTest(repo=repo, revision=revision, arch=arch):
+            with self.subTest(repo=repo, channel=channel, arch=arch), tempfile.TemporaryDirectory() as work:
+                if channel:
+                    (Path(work) / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{channel}"\n')
                 result = subprocess.run(
                     ["bash", "-ec", mocks + script],
+                    cwd=work,
                     env=dict(
                         os.environ,
                         repository=repo,
-                        revision=revision,
                         action_directory="/action",
                         architecture=arch,
                         workspace="/tmp",
