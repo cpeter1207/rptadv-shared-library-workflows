@@ -10,7 +10,6 @@ import unittest
 from pathlib import Path
 
 ACTION = Path(__file__).resolve().parents[1] / "actions/install-candidate-dependencies"
-PIN = "238811360fc34908a8ea9d4174bfe49d874d2a0e"
 DEPS = (
     "cargo (>= 1.93) | cargo-web (>= 1.93), debhelper-compat (= 13), "
     "pkg-config, rustc (>= 1.93) | rustc-web (>= 1.93)"
@@ -18,7 +17,7 @@ DEPS = (
 
 
 class ScheduleBuild(unittest.TestCase):
-    def test_only_pinned_schedule_uses_the_specialized_builder(self):
+    def test_schedule_selects_its_pinned_compiler_from_fetched_source(self):
         source = (ACTION / "build.sh").read_text()
         script = source.split('    cd "$directory"\n', 1)[1].split("\n  )", 1)[0]
         mocks = """
@@ -26,18 +25,21 @@ bash() { echo "$*"; }
 mk-build-deps() { echo normal; }
 dpkg-buildpackage() { echo package; }
 """
-        for repo, revision, expected in (
-            ("librptadvschedule", PIN, "/action/build-schedule.sh amd64 /tmp"),
-            ("librptadvschedule", "0" * 40, "normal\npackage"),
-            ("USBRadioPlus", PIN, "normal\npackage"),
+        for repo, channel, expected in (
+            ("librptadvschedule", "1.93.0", "/action/build-schedule.sh amd64 /tmp"),
+            ("librptadvschedule", "1.88.0", "normal\npackage"),
+            ("librptadvschedule", None, "normal\npackage"),
+            ("USBRadioPlus", "1.93.0", "normal\npackage"),
         ):
-            with self.subTest(repo=repo, revision=revision):
+            with self.subTest(repo=repo, channel=channel), tempfile.TemporaryDirectory() as work:
+                if channel:
+                    (Path(work) / "rust-toolchain.toml").write_text(f'[toolchain]\nchannel = "{channel}"\n')
                 result = subprocess.run(
                     ["bash", "-ec", mocks + script],
+                    cwd=work,
                     env=dict(
                         os.environ,
                         repository=repo,
-                        revision=revision,
                         action_directory="/action",
                         architecture="amd64",
                         workspace="/tmp",
