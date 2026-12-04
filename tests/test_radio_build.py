@@ -125,14 +125,26 @@ dpkg-buildpackage() { echo package; }
                     ]
                     self.assertEqual(result.stdout.splitlines(), expected)
 
-    def test_signed_index_retries_only_transient_hash_and_size_mismatches(self):
+    def test_signed_archive_uses_one_immutable_snapshot(self):
         mocks = r"""
-curl() { touch "${@: -1}"; }
-gpg() {
-  printf '%s\n' 'pub:' 'fpr:::::::::A0D5A79E0F5C45E9E63679950951502BAC795E55:'
+git() {
+  printf 'git:%s\n' "$*" >> "$trace"
+  printf '%s\n' "$advertised"
 }
-sleep() { printf 'sleep:%s\n' "$1" >> "$trace"; }
+curl() {
+  printf 'key:%s\n' "${@: -3:1}" >> "$trace"
+  touch "${@: -1}"
+}
+gpg() {
+  printf 'pub:\nfpr:::::::::%s:\n' "$fingerprint"
+}
 apt-get() {
+  for option; do
+    if [[ "$option" == Dir::Etc::sourcelist=* ]]; then
+      source=$(<"${option#*=}")
+      [[ "$source" == 'deb [arch=amd64 signed-by='*"/key.gpg] $snapshot trixie main" ]] || return 2
+    fi
+  done
   if [[ "${*: -1}" != update ]]; then
     printf 'download\n' >> "$trace"
     touch prerequisite.deb
@@ -143,19 +155,28 @@ apt-get() {
     printf 'E: The repository is not signed. BADSIG\n' >&2
     return 100
   fi
-  if [[ "$mode" == persistent || "$(grep -c '^update$' "$trace")" == 1 ]]; then
-    printf 'E: Failed to fetch https://archive/Packages.gz  %s\n' "$failure" >&2
+  if [[ "$mode" == checksum ]]; then
+    printf 'E: Failed to fetch Packages.gz  Hash Sum mismatch\n' >&2
     return 100
   fi
 }
 """
-        for mode, failure, calls in (
-            ("transient", "File has unexpected size", ["update", "sleep:10", "update", "download"]),
-            ("transient", "Hash Sum mismatch", ["update", "sleep:10", "update", "download"]),
-            ("persistent", "Hash Sum mismatch", ["update", "sleep:10", "update", "sleep:20", "update"]),
-            ("signature", "BADSIG", ["update"]),
+        revision = "2c00a1bea7dc6f89efff47dd0b7849970078500d"
+        ref = "refs/heads/apt-repository"
+        advertised = f"{revision}\t{ref}"
+        snapshot = f"https://raw.githubusercontent.com/cpeter1207/USBRadioPlus/{revision}"
+        git_call = f"git:ls-remote --exit-code https://github.com/cpeter1207/USBRadioPlus.git {ref}"
+        key_call = f"key:{snapshot}/usbradioplus-archive-keyring.gpg"
+        for mode, record, attempts, status in (
+            ("valid", advertised, [key_call, "update", "download"], 0),
+            ("wrong-ref", f"{revision}\trefs/heads/main", [], 1),
+            ("short-sha", "abc\t" + ref, [], 1),
+            ("multiple-refs", advertised + "\n" + advertised, [], 1),
+            ("wrong-key", advertised, [key_call], 1),
+            ("signature", advertised, [key_call, "update"], 100),
+            ("checksum", advertised, [key_call, "update"], 100),
         ):
-            with self.subTest(mode=mode, failure=failure), tempfile.TemporaryDirectory() as work:
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as work:
                 root = Path(work)
                 stub = root / "bash-env"
                 stub.write_text(mocks)
@@ -163,13 +184,21 @@ apt-get() {
                 destination = root / "deps"
                 result = subprocess.run(
                     ["bash", str(ACTION / "bootstrap-radio.sh"), str(destination), "amd64", "radio"],
-                    env=dict(os.environ, BASH_ENV=str(stub), trace=str(trace), mode=mode, failure=failure),
+                    env=dict(
+                        os.environ,
+                        BASH_ENV=str(stub),
+                        trace=str(trace),
+                        mode=mode,
+                        advertised=record,
+                        snapshot=snapshot,
+                        fingerprint="0" * 40 if mode == "wrong-key" else "A0D5A79E0F5C45E9E63679950951502BAC795E55",
+                    ),
                     capture_output=True,
                     text=True,
                 )
-                self.assertEqual(trace.read_text().splitlines(), calls)
-                self.assertEqual(result.returncode, 0 if mode == "transient" else 100)
-                self.assertEqual((destination / "prerequisite.deb").exists(), mode == "transient")
+                self.assertEqual(trace.read_text().splitlines(), [git_call, *attempts])
+                self.assertEqual(result.returncode, status)
+                self.assertEqual((destination / "prerequisite.deb").exists(), status == 0)
 
     def test_verified_native_compiler_and_original_dependency_fences(self):
         non_rust = (
