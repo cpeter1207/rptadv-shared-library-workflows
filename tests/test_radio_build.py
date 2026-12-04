@@ -13,6 +13,7 @@ ACTION = Path(__file__).resolve().parents[1] / "actions/install-candidate-depend
 PIN = "83c715249516b176fca0297bffb2b145e98c8d27"
 SPEAKER = "9447081cccb62c4a46e53e174be56777b255c870"
 GPIO = "66726ead2d43945d9e6e090d369288d950bba754"
+RELEASED_GPIO = "da8ef4e7470c804f17423c66ff86e09db0b99d38"
 
 
 class RadioBuild(unittest.TestCase):
@@ -33,9 +34,12 @@ apt-get() { echo "$*"; }
             ([("librptadvradio", PIN)], ["radio"]),
             ([("librptadvradio", SPEAKER)], ["radio"]),
             ([("rptadv-gpio-adapter", GPIO)], ["gpio"]),
+            ([("rptadv-gpio-adapter", RELEASED_GPIO)], ["gpio"]),
             ([("librptadvradio", SPEAKER), ("rptadv-gpio-adapter", GPIO)], ["radio", "gpio"]),
+            ([("librptadvradio", SPEAKER), ("rptadv-gpio-adapter", RELEASED_GPIO)], ["radio", "gpio"]),
             ([("librptadvradio", "0" * 40)], ["radio"]),
-            ([("USBRadioPlus", PIN), ("rptadv-gpio-adapter", PIN)], []),
+            ([("USBRadioPlus", PIN), ("rptadv-gpio-adapter", PIN)], ["gpio"]),
+            ([("USBRadioPlus", PIN)], []),
         ):
             with self.subTest(rows=rows), tempfile.TemporaryDirectory() as work:
                 manifest = Path(work) / "manifest.json"
