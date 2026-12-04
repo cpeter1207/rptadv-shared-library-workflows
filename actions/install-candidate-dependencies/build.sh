@@ -18,7 +18,7 @@ groups=()
 if jq -e 'any(.[]; .repository == "librptadvradio")' "$manifest" >/dev/null; then
   groups+=(radio)
 fi
-if jq -e 'any(.[]; .repository == "rptadv-gpio-adapter" and .sha == "66726ead2d43945d9e6e090d369288d950bba754")' "$manifest" >/dev/null; then
+if jq -e 'any(.[]; .repository == "rptadv-gpio-adapter")' "$manifest" >/dev/null; then
   groups+=(gpio)
 fi
 if (( ${#groups[@]} )); then
