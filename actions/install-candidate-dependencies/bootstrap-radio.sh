@@ -24,7 +24,15 @@ done
 temporary=$(mktemp -d)
 trap 'rm -rf -- "$temporary"' EXIT
 chmod 0755 "$temporary"
-repository=https://cpeter1207.github.io/USBRadioPlus
+archive=$(git ls-remote --exit-code https://github.com/cpeter1207/USBRadioPlus.git refs/heads/apt-repository)
+snapshot_pattern=$'^([0-9a-f]{40})\trefs/heads/apt-repository$'
+if [[ ! "$archive" =~ $snapshot_pattern ]]; then
+  printf '%s\n' 'Unexpected APT archive revision' >&2
+  exit 1
+fi
+# Use one tree for the key, release, indexes and packages while new releases publish.
+repository="https://raw.githubusercontent.com/cpeter1207/USBRadioPlus/${BASH_REMATCH[1]}"
+printf 'Using signed APT archive snapshot %s\n' "${BASH_REMATCH[1]}"
 curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
   "$repository/usbradioplus-archive-keyring.gpg" --output "$temporary/key.gpg"
 fingerprints=$(gpg --batch --quiet --show-keys --with-colons "$temporary/key.gpg" |
@@ -38,23 +46,7 @@ options=(-o "Dir::Etc::sourcelist=$temporary/sources.list"
   -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$temporary/lists"
   -o "APT::Architecture=$architecture" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
   -o Acquire::http::No-Cache=true -o Acquire::https::No-Cache=true)
-for attempt in 1 2 3; do
-  if LC_ALL=C apt-get "${options[@]}" -o APT::Update::Error-Mode=any update \
-    > "$temporary/update.log" 2>&1; then
-    cat "$temporary/update.log"
-    break
-  else
-    update_status=$?
-  fi
-  cat "$temporary/update.log" >&2
-  # Pages can briefly serve a signed release and index from different publications.
-  if [[ "$attempt" == 3 ]] ||
-    ! grep -Eq '^E: Failed to fetch .* (File has unexpected size|Hash Sum mismatch)' \
-      "$temporary/update.log"; then
-    exit "$update_status"
-  fi
-  sleep "$((attempt * 10))"
-done
+apt-get "${options[@]}" -o APT::Update::Error-Mode=any update
 (
   cd "$temporary/download"
   apt-get "${options[@]}" download "${packages[@]}"
