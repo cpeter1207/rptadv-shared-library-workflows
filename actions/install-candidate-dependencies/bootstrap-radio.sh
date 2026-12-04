@@ -9,13 +9,13 @@ packages=()
 for group in "$@"; do
   case "$group" in
     radio)
-      packages+=(librptadvctcss{2,-dev}":$architecture=0.1.0~alpha2-1"
+      packages+=(librptadvctcss{2,-dev}":$architecture=0.1.0~alpha3-1"
         librptadvdcs{1,-dev}":$architecture=0.1.0~alpha1-1"
-        librptadvsquelch{2,-dev}":$architecture=0.1.0~alpha2-1"
+        librptadvsquelch{2,-dev}":$architecture=0.1.0~alpha3-1"
         librptadv-samplerate-adapter{2,-dev}":$architecture=0.2.0~alpha3-1")
       ;;
     gpio)
-      packages+=(librptadvsignaling{1,-dev}":$architecture=0.1.0~alpha1-1")
+      packages+=(librptadvsignaling{1,-dev}":$architecture=0.1.0~alpha2-1")
       ;;
     *) exit 1 ;;
   esac
@@ -38,7 +38,23 @@ options=(-o "Dir::Etc::sourcelist=$temporary/sources.list"
   -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$temporary/lists"
   -o "APT::Architecture=$architecture" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
   -o Acquire::http::No-Cache=true -o Acquire::https::No-Cache=true)
-apt-get "${options[@]}" update
+for attempt in 1 2 3; do
+  if LC_ALL=C apt-get "${options[@]}" -o APT::Update::Error-Mode=any update \
+    > "$temporary/update.log" 2>&1; then
+    cat "$temporary/update.log"
+    break
+  else
+    update_status=$?
+  fi
+  cat "$temporary/update.log" >&2
+  # Pages can briefly serve a signed release and index from different publications.
+  if [[ "$attempt" == 3 ]] ||
+    ! grep -Eq '^E: Failed to fetch .* (File has unexpected size|Hash Sum mismatch)' \
+      "$temporary/update.log"; then
+    exit "$update_status"
+  fi
+  sleep "$((attempt * 10))"
+done
 (
   cd "$temporary/download"
   apt-get "${options[@]}" download "${packages[@]}"
