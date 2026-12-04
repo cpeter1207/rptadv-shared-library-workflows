@@ -88,22 +88,84 @@ dpkg-buildpackage() { echo package; }
                 )
                 self.assertEqual(result.stdout.strip(), expected)
 
-    def test_signed_signaling_pair_for_each_gpio_architecture(self):
+    def test_signed_release_pairs_for_each_architecture(self):
         source = (ACTION / "bootstrap-radio.sh").read_text()
         selection = source.split("temporary=$(mktemp -d)", 1)[0]
+        required = {
+            "radio": [
+                ("librptadvctcss2", "0.1.0~alpha3-1"),
+                ("librptadvctcss-dev", "0.1.0~alpha3-1"),
+                ("librptadvdcs1", "0.1.0~alpha1-1"),
+                ("librptadvdcs-dev", "0.1.0~alpha1-1"),
+                ("librptadvsquelch2", "0.1.0~alpha3-1"),
+                ("librptadvsquelch-dev", "0.1.0~alpha3-1"),
+                ("librptadv-samplerate-adapter2", "0.2.0~alpha3-1"),
+                ("librptadv-samplerate-adapter-dev", "0.2.0~alpha3-1"),
+            ],
+            "gpio": [
+                ("librptadvsignaling1", "0.1.0~alpha2-1"),
+                ("librptadvsignaling-dev", "0.1.0~alpha2-1"),
+            ],
+        }
         for arch in ("amd64", "arm64"):
-            for groups in (["gpio"], ["radio", "gpio"]):
+            for groups in (["radio"], ["gpio"], ["radio", "gpio"]):
                 with self.subTest(arch=arch, groups=groups):
                     result = subprocess.run(
                         ["bash", "-ec", selection + 'printf "%s\n" "${packages[@]}"', "test", "/tmp", arch, *groups],
                         capture_output=True, text=True, check=True,
                     )
-                    packages = result.stdout.splitlines()
-                    self.assertEqual(len(packages), 2 if groups == ["gpio"] else 10)
-                    self.assertEqual(packages[-2:], [
-                        f"librptadvsignaling1:{arch}=0.1.0~alpha1-1",
-                        f"librptadvsignaling-dev:{arch}=0.1.0~alpha1-1",
-                    ])
+                    expected = [
+                        f"{name}:{arch}={version}"
+                        for group in groups
+                        for name, version in required[group]
+                    ]
+                    self.assertEqual(result.stdout.splitlines(), expected)
+
+    def test_signed_index_retries_only_transient_hash_and_size_mismatches(self):
+        mocks = r"""
+curl() { touch "${@: -1}"; }
+gpg() {
+  printf '%s\n' 'pub:' 'fpr:::::::::A0D5A79E0F5C45E9E63679950951502BAC795E55:'
+}
+sleep() { printf 'sleep:%s\n' "$1" >> "$trace"; }
+apt-get() {
+  if [[ "${*: -1}" != update ]]; then
+    printf 'download\n' >> "$trace"
+    touch prerequisite.deb
+    return
+  fi
+  printf 'update\n' >> "$trace"
+  if [[ "$mode" == signature ]]; then
+    printf 'E: The repository is not signed. BADSIG\n' >&2
+    return 100
+  fi
+  if [[ "$mode" == persistent || "$(grep -c '^update$' "$trace")" == 1 ]]; then
+    printf 'E: Failed to fetch https://archive/Packages.gz  %s\n' "$failure" >&2
+    return 100
+  fi
+}
+"""
+        for mode, failure, calls in (
+            ("transient", "File has unexpected size", ["update", "sleep:10", "update", "download"]),
+            ("transient", "Hash Sum mismatch", ["update", "sleep:10", "update", "download"]),
+            ("persistent", "Hash Sum mismatch", ["update", "sleep:10", "update", "sleep:20", "update"]),
+            ("signature", "BADSIG", ["update"]),
+        ):
+            with self.subTest(mode=mode, failure=failure), tempfile.TemporaryDirectory() as work:
+                root = Path(work)
+                stub = root / "bash-env"
+                stub.write_text(mocks)
+                trace = root / "trace"
+                destination = root / "deps"
+                result = subprocess.run(
+                    ["bash", str(ACTION / "bootstrap-radio.sh"), str(destination), "amd64", "radio"],
+                    env=dict(os.environ, BASH_ENV=str(stub), trace=str(trace), mode=mode, failure=failure),
+                    capture_output=True,
+                    text=True,
+                )
+                self.assertEqual(trace.read_text().splitlines(), calls)
+                self.assertEqual(result.returncode, 0 if mode == "transient" else 100)
+                self.assertEqual((destination / "prerequisite.deb").exists(), mode == "transient")
 
     def test_verified_native_compiler_and_original_dependency_fences(self):
         non_rust = (
