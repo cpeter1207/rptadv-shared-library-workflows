@@ -97,19 +97,12 @@ dpkg-buildpackage() { echo package; }
         selection = source.split("temporary=$(mktemp -d)", 1)[0]
         required = {
             "radio": [
-                ("librptadvctcss2", "0.1.0~alpha3-1"),
-                ("librptadvctcss-dev", "0.1.0~alpha3-1"),
-                ("librptadvdcs1", "0.1.0~alpha1-1"),
-                ("librptadvdcs-dev", "0.1.0~alpha1-1"),
-                ("librptadvsquelch2", "0.1.0~alpha3-1"),
-                ("librptadvsquelch-dev", "0.1.0~alpha3-1"),
-                ("librptadv-samplerate-adapter2", "0.2.0~alpha3-1"),
-                ("librptadv-samplerate-adapter-dev", "0.2.0~alpha3-1"),
+                "librptadvctcss2", "librptadvctcss-dev",
+                "librptadvdcs1", "librptadvdcs-dev",
+                "librptadvsquelch2", "librptadvsquelch-dev",
+                "librptadv-samplerate-adapter2", "librptadv-samplerate-adapter-dev",
             ],
-            "gpio": [
-                ("librptadvsignaling1", "0.1.0~alpha2-1"),
-                ("librptadvsignaling-dev", "0.1.0~alpha2-1"),
-            ],
+            "gpio": ["librptadvsignaling1", "librptadvsignaling-dev"],
         }
         for arch in ("amd64", "arm64"):
             for groups in (["radio"], ["gpio"], ["radio", "gpio"]):
@@ -119,9 +112,9 @@ dpkg-buildpackage() { echo package; }
                         capture_output=True, text=True, check=True,
                     )
                     expected = [
-                        f"{name}:{arch}={version}"
+                        f"{name}:{arch}"
                         for group in groups
-                        for name, version in required[group]
+                        for name in required[group]
                     ]
                     self.assertEqual(result.stdout.splitlines(), expected)
 
@@ -139,6 +132,7 @@ gpg() {
   printf 'pub:\nfpr:::::::::%s:\n' "$fingerprint"
 }
 apt-get() {
+  [[ " $* " == *" Dir::State::status=/dev/null "* ]] || return 2
   for option; do
     if [[ "$option" == Dir::Etc::sourcelist=* ]]; then
       source=$(<"${option#*=}")

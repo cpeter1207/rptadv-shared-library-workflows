@@ -9,13 +9,13 @@ packages=()
 for group in "$@"; do
   case "$group" in
     radio)
-      packages+=(librptadvctcss{2,-dev}":$architecture=0.1.0~alpha3-1"
-        librptadvdcs{1,-dev}":$architecture=0.1.0~alpha1-1"
-        librptadvsquelch{2,-dev}":$architecture=0.1.0~alpha3-1"
-        librptadv-samplerate-adapter{2,-dev}":$architecture=0.2.0~alpha3-1")
+      packages+=(librptadvctcss{2,-dev}":$architecture"
+        librptadvdcs{1,-dev}":$architecture"
+        librptadvsquelch{2,-dev}":$architecture"
+        librptadv-samplerate-adapter{2,-dev}":$architecture")
       ;;
     gpio)
-      packages+=(librptadvsignaling{1,-dev}":$architecture=0.1.0~alpha2-1")
+      packages+=(librptadvsignaling{1,-dev}":$architecture")
       ;;
     *) exit 1 ;;
   esac
@@ -42,8 +42,10 @@ test "$fingerprints" = A0D5A79E0F5C45E9E63679950951502BAC795E55
 printf 'deb [arch=%s signed-by=%s] %s trixie main\n' \
   "$architecture" "$temporary/key.gpg" "$repository" > "$temporary/sources.list"
 mkdir "$temporary/lists" "$temporary/download"
+# Resolve the ABI package pairs from this snapshot. The source build checks their version floors.
 options=(-o "Dir::Etc::sourcelist=$temporary/sources.list"
   -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$temporary/lists"
+  -o Dir::State::status=/dev/null
   -o "APT::Architecture=$architecture" -o Dir::Cache::pkgcache= -o Dir::Cache::srcpkgcache=
   -o Acquire::http::No-Cache=true -o Acquire::https::No-Cache=true)
 apt-get "${options[@]}" -o APT::Update::Error-Mode=any update
