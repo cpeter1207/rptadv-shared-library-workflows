@@ -1,0 +1,108 @@
+name: Isolated native quality image comparison
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  trial:
+    if: github.event_name == 'pull_request' && github.repository == 'cpeter1207/rptadv-gpio-adapter'
+    name: ${{ matrix.variant }} Debian 13 ${{ matrix.arch }}
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        variant: [original, slim]
+    env:
+      ARCH: ${{ matrix.arch }}
+      VARIANT: ${{ matrix.variant }}
+      IMAGE: gpio-quality:${{ matrix.variant }}
+      RPTADV_CONTAINER_PULL: '0'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: production
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced-workflows
+          ref: 7f752bf7ecefa841660d4f937db136a91be736aa
+          path: workflow-tools
+          persist-credentials: false
+      - name: Measure a cold build and an immediate warm rebuild
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir evidence
+          file=quality.Dockerfile
+          if [[ $VARIANT == slim ]]; then file=quality-slim-pilot.Dockerfile; fi
+          for phase in cold warm; do
+            start=$SECONDS
+            docker build --pull -t "$IMAGE" -f "production/containers/$file" production/containers
+            printf '%s_seconds=%d\n' "$phase" "$((SECONDS-start))" | tee -a evidence/timing.txt
+          done
+          docker image inspect --format 'image_bytes={{.Size}}' "$IMAGE" | tee -a evidence/timing.txt
+      - name: Record the quality tools and validate the native build
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --label rpt_advanced.test=true --label org.rptadvanced.test.project=gpio-quality-pilot "$IMAGE" sh -eu -c '
+            rustc --version
+            cargo --version
+            cargo fmt --version
+            cargo clippy --version
+            rustc +nightly-2025-02-20 --version
+            cargo +nightly-2025-02-20 llvm-cov --version
+            gcc -dumpfullversion
+            doxygen --version
+            cppcheck --version
+            shellcheck --version
+            python3 --version
+            dpkg-query -W dpkg debhelper libusb-1.0-0-dev librptadvsignaling-dev
+          ' > evidence/tool-versions.txt
+          run_quality() {
+            sh workflow-tools/tools/run-in-quality-container.sh "$IMAGE" "$GITHUB_WORKSPACE/production" "$@"
+          }
+          run_quality sh -c 'test "$(dpkg --print-architecture)" = "$1"' sh "$ARCH"
+          if [[ "$ARCH" == amd64 ]]; then run_quality make -j3 quality; fi
+          run_quality make platform-verify
+          if [[ "$ARCH" == amd64 ]]; then
+            run_quality make coverage
+            jq -S '[.data[].files[] | select(.filename | startswith("/workspace/src/")) |
+                select(.filename | endswith("/tests.rs") | not) |
+                { filename, lines: .summary.lines, branches: .summary.branches }] |
+                sort_by(.filename)' production/build/coverage/coverage.json > evidence/coverage-counts.json
+          fi
+          for deb in production/build/debian-source/*.deb; do
+            [[ $deb != *-dbgsym_* ]] || continue
+            name=$(basename "$deb")
+            dpkg-deb --field "$deb" > "evidence/$name.control"
+            dpkg-deb --contents "$deb" | awk '{print $1, $2, $6, $7, $8}' > "evidence/$name.files"
+          done
+          test "$(find evidence -name '*.control' | wc -l)" = 2
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: gpio-quality-${{ matrix.variant }}-${{ matrix.arch }}
+          path: evidence
+          if-no-files-found: error
+  compare:
+    name: Compare native artifacts and coverage
+    needs: trial
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: gpio-quality-*
+          path: evidence
+      - shell: bash
+        run: |
+          set -euo pipefail
+          for arch in amd64 arm64; do
+            for variant in original slim; do
+              echo "$variant $arch"
+              cat "evidence/gpio-quality-$variant-$arch/timing.txt"
+              rm -- "evidence/gpio-quality-$variant-$arch/timing.txt"
+            done
+            diff -ru "evidence/gpio-quality-original-$arch" "evidence/gpio-quality-slim-$arch"
+          done
