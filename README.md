@@ -21,9 +21,11 @@ system bus sockets before authorizing the offline media fixture. The
 release job packages without repeating those tests. Existing callers keep
 their original image selection.
 
-Full media checks on hosted AMD64 require existing read/write access to KVM.
-The job installs QEMU from the runner's Ubuntu archive if needed. It never
-changes device permissions or falls back to software emulation. Three isolated
+Full media checks on hosted AMD64 require a KVM device. When the runner
+lacks direct access and the device belongs to the kvm group, only the
+non-root speech test process and its children inherit that extra group.
+The job installs QEMU from the Ubuntu archive if needed. It never changes
+accounts or device permissions and requires hardware acceleration. Three isolated
 boots provide the checked speech profiles for one native suite. The same
 container verifies coverage from those results. Only the final report set
 is eligible for upload. ARM64 and package-only releases keep their existing

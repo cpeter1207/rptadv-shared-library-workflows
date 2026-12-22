@@ -61,6 +61,64 @@ class CheckedSpeech(unittest.TestCase):
         self.assertEqual(QUALITY.count("make platform-verify"), 1)
         self.assertEqual(QUALITY.count("make coverage"), 1)
 
+    def test_temporary_kvm_keeps_runner_ids_and_child_status(self):
+        script = textwrap.dedent(self.step(CHECKED).partition("        run: |\n")[2])
+        self.assertIn("SPEECH_ACCESS: ${{ steps.speech_host.outputs.access }}", QUALITY)
+        self.assertNotRegex(script, r"\b(chmod|chown|usermod|setfacl|modprobe)\b")
+        # Capture the fixed launcher arguments. Do not invoke sudo or access KVM.
+        stubs = r"""
+        id() {
+            case "$1" in
+                -u) echo 1001 ;;
+                -g) echo 1002 ;;
+                -G) echo '1002 121' ;;
+                *) return 1 ;;
+            esac
+        }
+        sudo() {
+            printf '%s\0' "$@" > "$ARGS"
+            return 23
+        }
+        """
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            tools = root / "workflow-tools/tools"
+            tools.mkdir(parents=True)
+            (tools / "prepare-speech-guest.sh").write_text(PREPARE)
+            scratch = root / "runner temp"
+            scratch.mkdir()
+            args = root / "args"
+            env = dict(
+                PATH=os.defpath, HOME=work, GITHUB_WORKSPACE=work, RUNNER_TEMP=str(scratch),
+                QUALITY_IMAGE="shared-quality:local", RPTADV_CONTAINER_PROFILE="media",
+                RPTADV_CONTAINER_PULL="0", TEST_PIN=PIN, CALLS=str(root / "calls"),
+                ARGS=str(args), SPEECH_ACCESS="kvm", RUNNER_ENVIRONMENT="github-hosted",
+            )
+            result = subprocess.run(
+                ["bash", "-euo", "pipefail", "-c", stubs + script],
+                cwd=root, env=env, capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 23, result.stderr)
+            self.assertEqual(list(scratch.iterdir()), [])
+            argv = args.read_bytes().decode().split("\0")[:-1]
+            self.assertEqual(argv[:9], [
+                "-n", "/usr/bin/setpriv", "--reuid=1001", "--regid=1002",
+                "--groups=1002,121,kvm", "--no-new-privs", "--bounding-set=-all",
+                "/usr/bin/env", "-i",
+            ])
+            self.assertEqual(argv[-4:], [
+                "workflow-tools/tools/run-in-quality-container.sh", "shared-quality:local",
+                str(root / "production"), "--checked-speech",
+            ])
+            self.assertIn("RPTADV_CONTAINER_DOCKER_SOCKET=0", argv)
+            self.assertIn(f"RPTADV_SPEECH_BASE_SHA256={PIN}", argv)
+            self.assertEqual(argv.count("/usr/bin/setpriv"), 1)
+            self.assertNotIn("CALLS=", "\n".join(argv))
+            child = argv[argv.index("/bin/bash") + 2]
+            self.assertIn("test -r /dev/kvm", child)
+            self.assertIn("test -w /dev/kvm", child)
+            self.assertIn('exec /bin/sh "$@"', child)
+
     def test_one_launch_only_after_valid_preparation_and_cleanup_on_failure(self):
         step = self.step(CHECKED)
         self.assertIn(
@@ -89,7 +147,7 @@ class CheckedSpeech(unittest.TestCase):
                         PATH=os.defpath, GITHUB_WORKSPACE=work, RUNNER_TEMP=str(scratch),
                         QUALITY_IMAGE="shared-quality:local", RPTADV_CONTAINER_PROFILE="media",
                         RPTADV_CONTAINER_PULL="0", TEST_PIN=pin, LAUNCH_STATUS=str(status),
-                        CALLS=str(calls),
+                        CALLS=str(calls), SPEECH_ACCESS="direct",
                     ),
                     capture_output=True, text=True,
                 )
