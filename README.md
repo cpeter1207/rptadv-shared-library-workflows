@@ -12,6 +12,15 @@ companion packages already built by its quality image. Other callers use the
 default `debian-package-check` target. The native test launcher may expose the
 Docker socket for source-owned autopkgtest checks.
 
+The public `rpt-advanced-media` caller can set `native_media: true` for both
+quality and release. Leave `quality_image` empty and `native_docker_socket`
+disabled. The pinned workflow tools build from committed Cargo inputs.
+The native job runs without networking as a non-root user. It checks for
+loopback only, the single public Amy model and absence of the Docker and
+system bus sockets before authorizing the offline media fixture. The
+release job packages without repeating those tests. Existing callers keep
+their original image selection.
+
 New functional-library callers pass `APT_INDEX_DISPATCH_TOKEN` to the reusable
 release workflow. After GitHub publishes its Debian 13 release assets, the
 workflow dispatches that repository and tag to USBRadioPlus's signed package

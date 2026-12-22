@@ -7,6 +7,10 @@ on:
       IMAGE_BUILD_DISPATCH_TOKEN:
         required: false
     inputs:
+      native_media:
+        type: boolean
+        description: Use the source-owned paired media environment on native runners.
+        default: false
       code_ref:
         type: string
         required: true
@@ -57,6 +61,8 @@ jobs:
           debian_version="$(dpkg-parsechangelog -l"$changelog" -S Version)"
           test "$upstream" = "${debian_version%-*}"
   binaries:
+    env:
+      RPTADV_CONTAINER_PROFILE: ${{ inputs.native_media && 'media' || 'default' }}
     needs: revision
     name: Debian 13 ${{ matrix.arch }} artifacts
     strategy:
@@ -73,11 +79,23 @@ jobs:
         with:
           ref: ${{ inputs.code_ref }}
           path: production
+          persist-credentials: ${{ !inputs.native_media }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced-workflows
+          ref: ${{ inputs.native_media && 'dffa340aabce9cc26a6f45e2c0062660c75b3942' || 'main' }}
           path: workflow-tools
-      - run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
+          persist-credentials: ${{ !inputs.native_media }}
+      - name: Build source-owned release image
+        if: inputs.native_media == false
+        run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
+      - name: Prepare signed media providers and both locked Cargo workspaces
+        if: inputs.native_media
+        env:
+          PUBLIC_MEDIA: ${{ github.repository == 'cpeter1207/rpt-advanced-media' && github.event.repository.visibility == 'public' }}
+        run: |
+          test "$PUBLIC_MEDIA" = true
+          bash workflow-tools/tools/prepare-media-quality-image.sh "$GITHUB_WORKSPACE/production"
       - name: Build release packages and source archive
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
