@@ -21,6 +21,14 @@ system bus sockets before authorizing the offline media fixture. The
 release job packages without repeating those tests. Existing callers keep
 their original image selection.
 
+Full media checks on hosted AMD64 require existing read/write access to KVM.
+The job installs QEMU from the runner's Ubuntu archive if needed. It never
+changes device permissions or falls back to software emulation. Three isolated
+boots provide the checked speech profiles for one native suite. The same
+container verifies coverage from those results. Only the final report set
+is eligible for upload. ARM64 and package-only releases keep their existing
+commands.
+
 New functional-library callers pass `APT_INDEX_DISPATCH_TOKEN` to the reusable
 release workflow. After GitHub publishes its Debian 13 release assets, the
 workflow dispatches that repository and tag to USBRadioPlus's signed package

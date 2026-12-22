@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced-workflows
-          ref: ${{ inputs.native_media && 'dffa340aabce9cc26a6f45e2c0062660c75b3942' || 'main' }}
+          ref: ${{ inputs.native_media && '50eb8ff4ea319d7cc09f4fe73f0861deb415d152' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned Debian 13 quality image
@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced-workflows
-          ref: ${{ inputs.native_media && 'dffa340aabce9cc26a6f45e2c0062660c75b3942' || 'main' }}
+          ref: ${{ inputs.native_media && '50eb8ff4ea319d7cc09f4fe73f0861deb415d152' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned native quality image
@@ -96,7 +96,62 @@ jobs:
         run: |
           test "$PUBLIC_MEDIA" = true
           bash workflow-tools/tools/prepare-media-quality-image.sh "$GITHUB_WORKSPACE/production"
+      - name: Check hosted AMD64 speech prerequisites
+        if: inputs.native_media && matrix.arch == 'amd64'
+        run: |
+          set -euo pipefail
+          test "$RUNNER_ENVIRONMENT" = github-hosted
+          test "$(uname -m)" = x86_64
+          test -c /dev/kvm
+          test -r /dev/kvm
+          test -w /dev/kvm
+          if ! test -x /usr/bin/qemu-system-x86_64; then
+            sudo -n apt-get update
+            sudo -n apt-get install -y --no-install-recommends --no-remove qemu-system-x86
+          fi
+          test -x /usr/bin/qemu-system-x86_64
+      - name: Run checked speech in isolated AMD64 guests
+        if: inputs.native_media && matrix.arch == 'amd64'
+        env:
+          QUALITY_IMAGE: shared-quality:local
+          RPTADV_CONTAINER_PULL: '0'
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d "$RUNNER_TEMP/speech.XXXXXXXX")
+          trap 'rm -rf -- "$work"' EXIT
+          export RPTADV_CONTAINER_DOCKER_SOCKET=0
+          export RPTADV_SPEECH_BASE="$work/boot"
+          pin=$(bash workflow-tools/tools/prepare-speech-guest.sh "$RPTADV_SPEECH_BASE")
+          [[ $pin =~ ^[0-9a-f]{64}$ ]]
+          export RPTADV_SPEECH_BASE_SHA256="$pin"
+          sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" --checked-speech
+      - name: Verify checked media report inventory
+        if: inputs.native_media && matrix.arch == 'amd64'
+        run: |
+          python3 -I - <<'PY'
+          import os
+          import stat
+          from pathlib import Path
+
+          root = Path(os.environ["GITHUB_WORKSPACE"]) / "production/build/coverage"
+          if root.resolve(strict=True) != root:
+              raise SystemExit("Aliased coverage directory")
+          reports = {"production.json", "production.txt", "verified.sha256", "fixture-digests.txt",
+                     "paired.sha256", "source.sha256", "worker"}
+          worker = {"inputs.sha256", "rust.commands.log", "rust.json", "verified.sha256"}
+          for folder, expected in ((root, reports), (root / "worker", worker)):
+              if {p.name for p in folder.iterdir()} != expected:
+                  raise SystemExit("Incomplete or unexpected coverage inventory")
+              for name in expected:
+                  info = (folder / name).lstat()
+                  if name == "worker":
+                      if not stat.S_ISDIR(info.st_mode):
+                          raise SystemExit("Expected a worker directory")
+                  elif not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or not info.st_size:
+                      raise SystemExit("Expected a nonempty standalone report")
+          PY
       - name: Build, test, package, and verify staged installation
+        if: ${{ !inputs.native_media || matrix.arch != 'amd64' }}
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
           NATIVE_MEDIA: ${{ inputs.native_media }}
@@ -118,13 +173,13 @@ jobs:
             exec make platform-verify QUALITY_IMAGE="$2"
           ' sh "$EXPECTED_ARCH" "$QUALITY_IMAGE" "$NATIVE_MEDIA"
       - name: Require full production line and branch coverage
-        if: matrix.arch == 'amd64'
+        if: matrix.arch == 'amd64' && !inputs.native_media
         env:
           QUALITY_IMAGE: ${{ inputs.quality_image || 'shared-quality:local' }}
           RPTADV_CONTAINER_PULL: ${{ inputs.quality_image == '' && '0' || '1' }}
         run: sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" make coverage
       - name: Upload coverage evidence
-        if: always() && matrix.arch == 'amd64'
+        if: always() && matrix.arch == 'amd64' && (!inputs.native_media || success())
         uses: actions/upload-artifact@v7
         with:
           name: coverage-debian13-amd64
