@@ -83,7 +83,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced-workflows
-          ref: ${{ inputs.native_media && 'bfc1f671962232eaac666b4ead1ac0de67ccb73b' || 'main' }}
+          ref: ${{ inputs.native_media && 'f57c17cdbc209a55a396b57dcd5cce9c3d84b809' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned release image
