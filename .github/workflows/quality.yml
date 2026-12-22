@@ -2,6 +2,10 @@ name: Shared library quality
 on:
   workflow_call:
     inputs:
+      native_media:
+        type: boolean
+        description: Use the source-owned paired media environment on native runners.
+        default: false
       code_ref:
         type: string
         required: true
@@ -16,6 +20,8 @@ on:
         description: Allow native package verification to use the host Docker socket.
         type: boolean
         default: false
+env:
+  RPTADV_CONTAINER_PROFILE: ${{ inputs.native_media && 'media' || 'default' }}
 permissions:
   contents: read
 jobs:
@@ -27,13 +33,23 @@ jobs:
         with:
           ref: ${{ inputs.code_ref }}
           path: production
+          persist-credentials: ${{ !inputs.native_media }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced-workflows
+          ref: ${{ inputs.native_media && 'dffa340aabce9cc26a6f45e2c0062660c75b3942' || 'main' }}
           path: workflow-tools
+          persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned Debian 13 quality image
-        if: inputs.quality_image == ''
+        if: inputs.quality_image == '' && !inputs.native_media
         run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
+      - name: Prepare signed media providers and both locked Cargo workspaces
+        if: inputs.native_media
+        env:
+          PUBLIC_MEDIA: ${{ github.repository == 'cpeter1207/rpt-advanced-media' && github.event.repository.visibility == 'public' && inputs.quality_image == '' && !inputs.native_docker_socket }}
+        run: |
+          test "$PUBLIC_MEDIA" = true
+          bash workflow-tools/tools/prepare-media-quality-image.sh "$GITHUB_WORKSPACE/production"
       - name: Check formatting, lint, analysis, and pull-request documentation once
         env:
           FULL: ${{ inputs.full }}
@@ -63,22 +79,44 @@ jobs:
         with:
           ref: ${{ inputs.code_ref }}
           path: production
+          persist-credentials: ${{ !inputs.native_media }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced-workflows
+          ref: ${{ inputs.native_media && 'dffa340aabce9cc26a6f45e2c0062660c75b3942' || 'main' }}
           path: workflow-tools
+          persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned native quality image
-        if: inputs.quality_image == ''
+        if: inputs.quality_image == '' && !inputs.native_media
         run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
+      - name: Prepare signed media providers and both locked Cargo workspaces
+        if: inputs.native_media
+        env:
+          PUBLIC_MEDIA: ${{ github.repository == 'cpeter1207/rpt-advanced-media' && github.event.repository.visibility == 'public' && inputs.quality_image == '' && !inputs.native_docker_socket }}
+        run: |
+          test "$PUBLIC_MEDIA" = true
+          bash workflow-tools/tools/prepare-media-quality-image.sh "$GITHUB_WORKSPACE/production"
       - name: Build, test, package, and verify staged installation
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
+          NATIVE_MEDIA: ${{ inputs.native_media }}
           QUALITY_IMAGE: ${{ inputs.quality_image || 'shared-quality:local' }}
           RPTADV_CONTAINER_PULL: ${{ inputs.quality_image == '' && '0' || '1' }}
           RPTADV_CONTAINER_DOCKER_SOCKET: ${{ inputs.native_docker_socket && '1' || '0' }}
         run: |
-          sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" sh -c \
-            'test "$(dpkg --print-architecture)" = "$1" && make platform-verify QUALITY_IMAGE="$2"' sh "$EXPECTED_ARCH" "$QUALITY_IMAGE"
+          sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" sh -ec '
+            test "$(dpkg --print-architecture)" = "$1"
+            if test "$3" = true; then
+              test "$(id -u)" -gt 0
+              test "$(id -g)" -gt 0
+              test "$(ls -A /sys/class/net)" = lo
+              test ! -S /run/docker.sock
+              test ! -S /run/dbus/system_bus_socket
+              test "$(ls -A /usr/share/rpt-advanced/voices)" = amy-low
+              export RPTADV_TEST_OFFLINE_PUBLIC_AMY_ONLY=approved
+            fi
+            exec make platform-verify QUALITY_IMAGE="$2"
+          ' sh "$EXPECTED_ARCH" "$QUALITY_IMAGE" "$NATIVE_MEDIA"
       - name: Require full production line and branch coverage
         if: matrix.arch == 'amd64'
         env:
