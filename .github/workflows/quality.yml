@@ -97,22 +97,34 @@ jobs:
           test "$PUBLIC_MEDIA" = true
           bash workflow-tools/tools/prepare-media-quality-image.sh "$GITHUB_WORKSPACE/production"
       - name: Check hosted AMD64 speech prerequisites
+        id: speech_host
         if: inputs.native_media && matrix.arch == 'amd64'
         run: |
           set -euo pipefail
-          test "$RUNNER_ENVIRONMENT" = github-hosted
-          test "$(uname -m)" = x86_64
-          test -c /dev/kvm
-          test -r /dev/kvm
-          test -w /dev/kvm
+          fail() { echo "::error::speech preflight $1" >&2; exit 1; }
+          test "${RUNNER_ENVIRONMENT:-}" = github-hosted || fail runner
+          test "$(uname -m)" = x86_64 || fail arch
+          test -c /dev/kvm || fail device
+          test ! -L /dev/kvm || fail device
+          test "$(id -u)" -gt 0 || fail user
+          if test -r /dev/kvm && test -w /dev/kvm; then
+            access=direct
+          else
+            test "$(/usr/bin/stat -c %G /dev/kvm)" = kvm || fail group
+            test -x /usr/bin/setpriv || fail setpriv
+            access=kvm
+          fi
           if ! test -x /usr/bin/qemu-system-x86_64; then
             sudo -n apt-get update
             sudo -n apt-get install -y --no-install-recommends --no-remove qemu-system-x86
           fi
-          test -x /usr/bin/qemu-system-x86_64
+          test -x /usr/bin/qemu-system-x86_64 || fail qemu
+          echo "access=$access" >> "$GITHUB_OUTPUT"
+          echo "Speech runner KVM access: $access"
       - name: Run checked speech in isolated AMD64 guests
         if: inputs.native_media && matrix.arch == 'amd64'
         env:
+          SPEECH_ACCESS: ${{ steps.speech_host.outputs.access }}
           QUALITY_IMAGE: shared-quality:local
           RPTADV_CONTAINER_PULL: '0'
         run: |
@@ -124,7 +136,32 @@ jobs:
           pin=$(bash workflow-tools/tools/prepare-speech-guest.sh "$RPTADV_SPEECH_BASE")
           [[ $pin =~ ^[0-9a-f]{64}$ ]]
           export RPTADV_SPEECH_BASE_SHA256="$pin"
-          sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" --checked-speech
+          launch=(workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" --checked-speech)
+          case "$SPEECH_ACCESS" in
+            direct) sh "${launch[@]}" ;;
+            kvm)
+              # Only this checked launch inherits the supplementary group.
+              # Drop privilege before running any code from either checkout.
+              test "$RUNNER_ENVIRONMENT" = github-hosted
+              uid=$(id -u)
+              gid=$(id -g)
+              groups=$(id -G)
+              test "$uid" -gt 0
+              test "$gid" -gt 0
+              sudo -n /usr/bin/setpriv --reuid="$uid" --regid="$gid" \
+                --groups="${groups// /,},kvm" --no-new-privs --bounding-set=-all \
+                /usr/bin/env -i PATH=/usr/bin:/bin HOME="$HOME" \
+                RPTADV_CONTAINER_PROFILE=media RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=0 \
+                RPTADV_SPEECH_BASE="$RPTADV_SPEECH_BASE" RPTADV_SPEECH_BASE_SHA256="$pin" \
+                /bin/bash -ec '
+                  test "$(id -u)" -gt 0
+                  test -r /dev/kvm || { echo "::error::speech preflight read" >&2; exit 1; }
+                  test -w /dev/kvm || { echo "::error::speech preflight write" >&2; exit 1; }
+                  exec /bin/sh "$@"
+                ' speech "${launch[@]}"
+              ;;
+            *) echo "::error::speech preflight access mode" >&2; exit 1 ;;
+          esac
       - name: Verify checked media report inventory
         if: inputs.native_media && matrix.arch == 'amd64'
         run: |
