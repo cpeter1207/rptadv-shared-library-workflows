@@ -206,7 +206,8 @@ esac
                    .replace("/test-packages", "test-packages"))
         env = dict(os.environ, STAGE=str(root / "tools/stage_test_image_packages.py"))
         workers = {f"rpt-advanced-{kind}-gateway" for kind in ("asl", "echolink", "phone", "webrtc")}
-        for profile in ("standalone", "legacy", "missing", "duplicate", "media", "media-empty", "media-duplicate"):
+        for profile in ("standalone", "legacy", "missing", "duplicate", "media", "media-empty", "media-duplicate",
+                        "media-ring", "media-ring-missing", "media-ring-duplicate"):
             with self.subTest(profile=profile):
                 work = self.fixture()
                 control = ("Package: rpt-advanced\nDepends: libc6,\n"
@@ -238,6 +239,15 @@ esac
                         expected.add(package.name)
                     if profile == "media-duplicate":
                         (media / "rpt-advanced-media_2_arm64.deb").touch()
+                    if profile.startswith("media-ring"):
+                        for name in ("librate-adjusting-pcm-ring3", "librate-adjusting-pcm-ring3-dev"):
+                            if profile == "media-ring-missing" and name.endswith("-dev"):
+                                continue
+                            pair = media / f"{name}_1_arm64.deb"
+                            pair.write_text("signed ring pair")
+                            expected.add(pair.name)
+                        if profile == "media-ring-duplicate":
+                            (media / "librate-adjusting-pcm-ring3_2_arm64.deb").touch()
                 gateways = work / "dependencies/gateways"
                 gateways.mkdir()
                 for name in workers:
@@ -251,12 +261,15 @@ esac
                     (gateways / "rpt-advanced-phone-gateway_2_arm64.deb").touch()
                 result = subprocess.run(["sh", "-ec", program], cwd=work, env=env,
                                         capture_output=True, text=True, check=False)
-                ok = profile in ("standalone", "legacy", "media")
+                ok = profile in ("standalone", "legacy", "media", "media-ring")
                 self.assertEqual(result.returncode == 0, ok, result.stderr)
                 if ok:
                     output = work / "test-packages"
-                    if profile == "media":
+                    if profile in ("media", "media-ring"):
                         self.assertEqual((output / "rpt-advanced-media_1_arm64.deb").read_text(), "signed media")
+                    if profile == "media-ring":
+                        for name in ("librate-adjusting-pcm-ring3", "librate-adjusting-pcm-ring3-dev"):
+                            self.assertEqual((output / f"{name}_1_arm64.deb").read_text(), "signed ring pair")
                     self.assertEqual({p.name for p in output.iterdir()}, expected)
                     for package in output.glob("*-gateway_*.deb"):
                         self.assertEqual(package.read_text(), "signed")

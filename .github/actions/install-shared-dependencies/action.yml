@@ -222,6 +222,16 @@ runs:
             # uses it. Keep its runtime separate from the build-only SDK.
             dpkg-deb -f "${media_archives[0]}" Depends > "$temporary/media-depends"
             facade_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$temporary/media-depends" --media-facade)
+            if [[ "${STAGE_API_RUNTIME:-false}" == true ]]; then
+              ring_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$temporary/media-depends" --media-ring)
+              if [[ -n "$ring_floor" ]]; then
+                (
+                  cd "$temporary/media-runtime"
+                  provider_pair librate-adjusting-pcm-ring3 librate-adjusting-pcm-ring3-dev "$ring_floor" \
+                    librate_adjusting_pcm_ring3.so.3 rate_adjusting_pcm_ring3/rate_adjusting_pcm_ring3.h
+                )
+              fi
+            fi
             if [[ "$facade_staged" == false ]]; then
               signed_download librptadvmedia1
             fi

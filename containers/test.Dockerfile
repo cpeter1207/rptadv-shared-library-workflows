@@ -71,6 +71,10 @@ RUN --mount=from=dependencies,target=/tmp/dependencies,ro \
     if [ -d /tmp/dependencies/media-runtime ]; then \
       set -- /tmp/dependencies/media-runtime/rpt-advanced-media_*.deb; \
       test "$#" -eq 1 && test -f "$1" && cp "$1" /test-packages/ || exit 1; \
+      set -- /tmp/dependencies/media-runtime/librate-adjusting-pcm-ring3_*.deb /tmp/dependencies/media-runtime/librate-adjusting-pcm-ring3-dev_*.deb; \
+      if [ -f "$1" ] || [ -f "$2" ]; then \
+        test "$#" -eq 2 && test -f "$1" && test -f "$2" && cp "$1" "$2" /test-packages/ || exit 1; \
+      fi; \
     fi && \
     if grep -q '^[[:space:]]*rpt-advanced-management (' debian/control; then \
       set -- /tmp/dependencies/management/rpt-advanced-management_*.deb; \

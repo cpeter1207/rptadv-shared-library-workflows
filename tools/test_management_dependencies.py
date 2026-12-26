@@ -422,6 +422,38 @@ gh() {
                          {"media-runtime", CROSSPOINT, CROSSPOINT_DEV, FACADE})
         self.assertEqual((self.output / "media-runtime" / archive.name).read_bytes(), archive.read_bytes())
 
+    def test_installed_media_stages_required_signed_ring_pair_only(self):
+        self.media_inputs()
+        control = "Package: rpt-advanced\nDepends: rpt-advanced-media (>= 1.2.3)\n"
+        runtime = "librate-adjusting-pcm-ring3"
+        sdk = runtime + "-dev"
+        self.paths[runtime] = f"usr/lib/{self.triplet}/librate_adjusting_pcm_ring3.so.3"
+        self.paths[sdk] = "usr/include/rate_adjusting_pcm_ring3/rate_adjusting_pcm_ring3.h"
+        self.fixture(MEDIA, "1.2.3", extra=MEDIA_FILES,
+                     depends=WORKER_DEPENDS + f", {runtime} (>= 3.0.0~alpha7)")
+        for index, (v, d, missing, wrong_arch, omit, ok) in enumerate((
+            ("3.0.0~alpha7-1", "3.0.0~alpha7-1", "", None, False, True),
+            ("3.0.0~alpha6-1", "3.0.0~alpha6-1", "", None, False, False),
+            ("3.0.0~alpha7-1", "3.0.0~alpha6-1", "", None, False, False),
+            ("3.0.0~alpha7-1", "3.0.0~alpha7-1", sdk, None, False, False),
+            ("3.0.0~alpha7-1", "3.0.0~alpha7-1", "", "all", False, False),
+            ("3.0.0~alpha7-1", "3.0.0~alpha7-1", "", None, True, False),
+        )):
+            with self.subTest(version=v, sdk=d, missing=missing, wrong_arch=wrong_arch, omit=omit):
+                self.output = self.root / f"ring-{index}"
+                self.output.mkdir()
+                self.fixture(runtime, v, arch=wrong_arch, omit=omit)
+                self.fixture(sdk, d)
+                result = self.download(control=control, api_runtime=True, jitter=False, missing=missing)
+                self.assertEqual(result.returncode == 0, ok, result.stderr)
+                self.assertFalse(list(self.output.glob(f"{runtime}*.deb")))
+                media = self.output / "media-runtime"
+                self.assertEqual(media.exists(), ok)
+                if ok:
+                    for package in (runtime, sdk):
+                        official = next(self.repo.glob(f"{package}_*.deb"))
+                        self.assertEqual((media / official.name).read_bytes(), official.read_bytes())
+
     def test_media_requires_one_current_native_package_and_both_services(self):
         self.media_inputs()
         clause = "rpt-advanced-media (>= 1.2.3)"

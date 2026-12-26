@@ -65,6 +65,11 @@ def media_facade_floor(depends):
     return floor
 
 
+def media_ring_floor(depends):
+    """Read the signed worker's ring minimum for its installed image only."""
+    return direct_floor(depends.split(","), "librate-adjusting-pcm-ring3") or ""
+
+
 def gateway_floors(control):
     """Older controllers declare no workers. The new Standalone image requires all four."""
     clauses = host_dependencies(control).get("rpt-advanced", [])
@@ -79,7 +84,8 @@ def gateway_floors(control):
 if __name__ == "__main__":
     try:
         readers = {(): api_floor, ("--gateways",): gateway_floors, ("--echo",): echo_floor,
-                   ("--media",): media_floor, ("--media-facade",): media_facade_floor}
+                   ("--media",): media_floor, ("--media-facade",): media_facade_floor,
+                   ("--media-ring",): media_ring_floor}
         read_floors = readers.get(tuple(sys.argv[2:]))
         if read_floors is None:
             raise ValueError("unknown fixture selector")
