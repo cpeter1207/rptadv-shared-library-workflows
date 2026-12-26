@@ -656,7 +656,7 @@ dpkg-deb() { printf '%s\\n' "$TEST_USB_VERSION"; }
         header = """
 #include <stdint.h>
 #define URP_NATIVE_CONFIG_ABI_VERSION 4
-#define URP_AST_DIRECT_CALLBACKS_ABI_VERSION 6
+#define URP_AST_DIRECT_CALLBACKS_ABI_VERSION 7
 typedef struct {
     const void *processing_configuration;
     double receive_deemphasis_corner_hz;
@@ -692,16 +692,25 @@ CALLBACK_FIELDS
             )
             self.assertNotEqual(result.returncode, 0, "ABI 3 headers must be rejected")
             self.assertIn("native radio configuration ABI 4 required", result.stderr)
-            include.write_text(
-                header.replace("CALLBACKS_ABI_VERSION 6", "CALLBACKS_ABI_VERSION 5")
-            )
-            result = subprocess.run(
-                command, capture_output=True, text=True, check=False
-            )
-            self.assertNotEqual(
-                result.returncode, 0, "callback ABI 5 headers must be rejected"
-            )
-            self.assertIn("native direct callback ABI 6 required", result.stderr)
+            for incompatible in (5, 6, 8):
+                with self.subTest(callback_abi=incompatible):
+                    include.write_text(
+                        header.replace(
+                            "CALLBACKS_ABI_VERSION 7",
+                            f"CALLBACKS_ABI_VERSION {incompatible}",
+                        )
+                    )
+                    result = subprocess.run(
+                        command, capture_output=True, text=True, check=False
+                    )
+                    self.assertNotEqual(
+                        result.returncode,
+                        0,
+                        f"callback ABI {incompatible} headers must be rejected",
+                    )
+                    self.assertIn(
+                        "native direct callback ABI 7 required", result.stderr
+                    )
             include.write_text(
                 header[: header.index("    void (*native_configuration_resolve)")]
                 + "} UrpAstDescriptor;\n"

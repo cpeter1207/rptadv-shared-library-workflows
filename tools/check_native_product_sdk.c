@@ -10,8 +10,8 @@
 
 _Static_assert(URP_NATIVE_CONFIG_ABI_VERSION == 4,
                "native radio configuration ABI 4 required");
-_Static_assert(URP_AST_DIRECT_CALLBACKS_ABI_VERSION == 6,
-               "native direct callback ABI 6 required");
+_Static_assert(URP_AST_DIRECT_CALLBACKS_ABI_VERSION == 7,
+               "native direct callback ABI 7 required");
 _Static_assert(offsetof(UrpNativeStationConfig, processing_configuration) <
                    offsetof(UrpNativeStationConfig,
                             receive_deemphasis_corner_hz),
