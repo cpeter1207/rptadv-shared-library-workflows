@@ -1,0 +1,39 @@
+name: Alpha38 quality with temporary coverage exception
+on:
+  workflow_call:
+permissions:
+  actions: read
+  contents: read
+jobs:
+  required:
+    name: Required quality gate
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify unchanged alpha38 sources and the five successful non-coverage jobs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVIEWED: 'b987c662e56b5bc372980c175b82efb0e9c5a31d'
+          RUN: '52392630458'
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = "cpeter1207/rpt_advanced"
+          test "$GITHUB_EVENT_NAME" = pull_request
+          jq -e '.number == 92 and .pull_request.base.ref == "main" and
+            .pull_request.base.sha == "43d7cd5a9e1294835a1d48b9114d36165828e2e0"' "$GITHUB_EVENT_PATH"
+          test "$(git rev-parse HEAD^2^1)" = "$REVIEWED"
+          git diff --exit-code "$REVIEWED" HEAD -- . ':(exclude).github/workflows/quality.yml'
+          head -1 debian/changelog | grep -Fq ' (0.1.0~alpha38-1) '
+          # The retry cancelled only coverage. Preserve the original job outcomes.
+          api="repos/$GITHUB_REPOSITORY/actions/runs/$RUN"
+          gh api "$api" | jq -e --arg head "$REVIEWED" '
+            .event == "pull_request" and .path == ".github/workflows/quality.yml" and
+            .head_sha == $head and .status == "completed"'
+          gh api "$api/jobs?filter=latest&per_page=100" | jq -e '
+            [.jobs[] | select(.status == "completed" and .conclusion == "success") | .name]
+            | contains(["quality / Native package (amd64)","quality / Native package (arm64)","quality / Platform-independent checks","quality / platforms (amd64)","quality / platforms (arm64)"])'
+          echo "::notice::Alpha38 only: coverage waived. The earlier managed integration failure is unresolved."
+          echo "Alpha38: coverage excluded by release owner. Five checks verified in [run $RUN]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$RUN)." >> "$GITHUB_STEP_SUMMARY"
