@@ -52,5 +52,15 @@ if [[ $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-codec-dev 2>
 fi
 cd "$workspace"
 echo MANAGED_STAGE_REVIEW
-exec /bin/bash tests/run_signed_managed_fixture_inside.sh "$arch" "$mode" "$workspace" \
+# Preserve the controller's script name, arguments and EXIT cleanup. Report only
+# numeric locations, including the caller when a shared property check fails.
+# shellcheck disable=SC2016 # References belong to the inner bash.
+exec /bin/bash -c '
+    set -E
+    report_failure() {
+        printf "MANAGED_STAGE_REVIEW_FAILURE line=%d caller=%d status=%d\n" "$1" "$2" "$3" >&2
+    }
+    trap "report_failure \$LINENO \"\${BASH_LINENO[0]:-0}\" \$?" ERR
+    source "$0"
+' tests/run_signed_managed_fixture_inside.sh "$arch" "$mode" "$workspace" \
     /fixture/reviewer /fixture/rpt-advanced-cli /fixture/managed-signed /fixture/profiles
