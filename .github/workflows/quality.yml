@@ -78,6 +78,11 @@ jobs:
           else
             sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" make -j2 lint static-analysis
           fi
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/finish-compiler-cache@main
+        if: steps.compiler.outputs.image != ''
+        with:
+          checkout: production
+          image: ${{ steps.compiler.outputs.image }}
   platforms:
     if: inputs.full
     needs: independent
@@ -259,6 +264,11 @@ jobs:
           checkout: production
           packages: production/build/debian-source
           architecture: ${{ matrix.arch }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/finish-compiler-cache@main
+        if: steps.compiler.outputs.image != ''
+        with:
+          checkout: production
+          image: ${{ steps.compiler.outputs.image }}
   required:
     name: Required quality gate
     if: always() && inputs.full

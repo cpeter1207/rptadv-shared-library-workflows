@@ -27,6 +27,10 @@ runs:
         docker build --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
         echo "image=$compiler_image" >> "$GITHUB_OUTPUT"
         echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
+    - shell: bash
+      env:
+        CHECKOUT: ${{ inputs.checkout }}
+      run: mkdir -p "$CHECKOUT/target/.sccache"
     - uses: actions/cache@v4
       with:
         path: ${{ inputs.checkout }}/target/.sccache

@@ -94,3 +94,7 @@ jobs:
               fi
             ' sh "$pass"
           done
+      - uses: ./actions/finish-compiler-cache
+        with:
+          checkout: .
+          image: ${{ steps.compiler.outputs.image }}
