@@ -22,12 +22,12 @@ on:
         description: Repository that publishes the required samplerate-adapter Debian packages.
         type: string
         required: false
-        default: cpeter1207/rptadv-samplerate-adapter
+        default: cpeter1207/rpt-advanced-DSP
       samplerate_adapter_tag:
         description: Released samplerate adapter; a source pin must match its exact commit.
         type: string
         required: false
-        default: v0.1.0-alpha.1
+        default: rptadv-samplerate-adapter/v0.2.0-alpha.4
 
 permissions:
   contents: read
