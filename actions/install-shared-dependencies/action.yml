@@ -10,7 +10,7 @@ inputs:
     default: v3.0.0-alpha2
   samplerate-adapter-version:
     description: Released version of the sample-rate adapter.
-    default: v0.2.0-alpha3
+    default: v0.2.0-alpha.4
   released-repository:
     description: Allowlisted shared-library repository whose published release prompted an index refresh.
     default: ''
@@ -74,6 +74,13 @@ runs:
             "$repository" != "$released_repository" && -f .github/dependencies.json ]] &&
             jq -e --arg repository "$repository" 'any(.[]; .repository == $repository)' \
               .github/dependencies.json >/dev/null; then return; fi
+          if [[ "$repository" != "$released_repository" ]]; then
+            case "$repository" in
+              librptadvsquelch|librptadvctcss|librptadvdcs|rptadv-samplerate-adapter|rptadv-ffmpeg-adapter|rptadv-rnnoise-adapter)
+                tag="$repository%2F${tag##*/}"
+                repository=rpt-advanced-DSP ;;
+            esac
+          fi
           metadata=$(gh api "repos/cpeter1207/$repository/releases/tags/$tag")
           test "$(jq -r .draft <<< "$metadata")" = false
           local asset_architecture=$architecture
@@ -115,13 +122,13 @@ runs:
           queue_release librptadvradio v0.1.0-alpha.15 librptadvradio5 librptadvradio-dev
           queue_release rptadv-samplerate-adapter "$SAMPLERATE_ADAPTER_VERSION" \
             librptadv-samplerate-adapter2 librptadv-samplerate-adapter-dev
-          queue_release rptadv-ffmpeg-adapter v0.1.0-alpha3 \
+          queue_release rptadv-ffmpeg-adapter v0.1.0-alpha.4 \
             librptadv-ffmpeg-adapter1 librptadv-ffmpeg-adapter-dev
           queue_release rptadv-portaudio-alsa-adapter v0.2.0-alpha.5 \
             librptadv-portaudio-alsa-adapter2 librptadv-portaudio-alsa-adapter-dev
           queue_release rptadv-gpio-adapter v0.1.0-alpha.5 \
             librptadv-gpio-adapter1 librptadv-gpio-adapter-dev
-          queue_release rptadv-rnnoise-adapter v0.1.0-alpha.2 \
+          queue_release rptadv-rnnoise-adapter v0.1.0-alpha.3 \
             librptadv-rnnoise-adapter1 librptadv-rnnoise-adapter-dev librnnoise0 librnnoise-dev
           queue_release librptadvsquelch v0.1.0-alpha.3 librptadvsquelch2 librptadvsquelch-dev
           queue_release librptadvctcss v0.1.0-alpha.3 librptadvctcss2 librptadvctcss-dev
