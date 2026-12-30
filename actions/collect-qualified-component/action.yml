@@ -1,9 +1,19 @@
 name: Collect the qualified component packages
 description: Download both native artifacts for a scoped tag from the successful merged pull request.
+inputs:
+  tag:
+    description: Explicit existing scoped tag for promotion from main
+    default: ''
 runs:
   using: composite
   steps:
     - shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
-      run: bash "$GITHUB_ACTION_PATH/collect.sh"
+        TAG: ${{ inputs.tag }}
+      run: |
+        if [[ -n $TAG ]]; then
+          GITHUB_REF_NAME=$TAG GITHUB_REF_TYPE=tag bash "$GITHUB_ACTION_PATH/collect.sh"
+        else
+          bash "$GITHUB_ACTION_PATH/collect.sh"
+        fi
