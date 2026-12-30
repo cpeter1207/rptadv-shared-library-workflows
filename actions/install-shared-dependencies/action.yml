@@ -103,8 +103,7 @@ runs:
               "$(jq -r .browser_download_url <<< "$asset")" \
               --output "$package_directory/$filename"
             printf '%s  %s\n' "${digest#sha256:}" "$package_directory/$filename" | sha256sum -c -
-            test "$(dpkg-deb -f "$package_directory/$filename" Package)" = "$package"
-            test "$(dpkg-deb -f "$package_directory/$filename" Architecture)" = "$asset_architecture"
+            sh "$GITHUB_ACTION_PATH/../../tools/verify-debian-package.sh" "$package_directory/$filename" "$package" "$asset_architecture"
           done
         }
         if [[ -z "$RELEASED_REPOSITORY" || "$INSTALL_PACKAGES" != false ]]; then

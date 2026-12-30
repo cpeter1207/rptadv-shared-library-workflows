@@ -7,8 +7,13 @@ inputs:
 runs:
   using: composite
   steps:
+    - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@6779735f86c6af4f57d6ec909a08b1d11ec3a5ae
+      id: qualified
+      with:
+        tag: ${{ inputs.tag || github.ref_name }}
     - shell: bash
       env:
+        QUALIFIED_RUN: ${{ steps.qualified.outputs.run-id }}
         GH_TOKEN: ${{ github.token }}
         TAG: ${{ inputs.tag }}
       run: |

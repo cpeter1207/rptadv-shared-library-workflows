@@ -114,9 +114,7 @@ runs:
           local name=$1 relation=$2 required=$3 path=$4
           local archives=("${name}_"*.deb)
           [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
-          test "$(dpkg-deb -f "${archives[0]}" Package)" = "$name"
-          test "$(dpkg-deb -f "${archives[0]}" Architecture)" = "$arch"
-          dpkg --compare-versions "$(dpkg-deb -f "${archives[0]}" Version)" "$relation" "$required"
+          sh "$GITHUB_ACTION_PATH/../../../tools/verify-debian-package.sh" "${archives[0]}" "$name" "$arch" "$relation" "$required"
           dpkg-deb --fsys-tarfile "${archives[0]}" | tar -tf - "./$path" >/dev/null
         }
         # Fetch selected provider SDKs with their exact runtime twins.
