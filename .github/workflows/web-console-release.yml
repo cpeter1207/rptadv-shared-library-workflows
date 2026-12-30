@@ -78,7 +78,7 @@ jobs:
         run: |
           cd release-artifacts
           sha256sum --strict --check SHA256SUMS
-          test "$(cat source-tree)" = "$(git rev-parse "$GITHUB_SHA^{tree}")"
+          test "$(cat source-tree)" = "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse "$GITHUB_SHA^{tree}")"
           set -- ./rpt-advanced-console_*_all.deb
           test "$#" -eq 1
           test "$(dpkg-deb -f "$1" Package)" = rpt-advanced-console

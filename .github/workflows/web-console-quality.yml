@@ -67,7 +67,7 @@ jobs:
             python3 tests/test_console_package.py "$1"
             filename=$(basename "$1" | tr '~' '.')
             cp "$1" "qualified/$filename"
-            git rev-parse "$GITHUB_SHA^{tree}" > qualified/source-tree
+            git -c safe.directory="$GITHUB_WORKSPACE" rev-parse "$GITHUB_SHA^{tree}" > qualified/source-tree
             (cd qualified && sha256sum -- *.deb *.tar.gz source-tree > SHA256SUMS)
           fi
       - uses: actions/upload-artifact@v7
