@@ -19,5 +19,5 @@ jobs:
       - name: Verify browser fixtures and identity checks
         run: node --test tools/*.test.mjs
       - name: Check shell launchers
-        run: shellcheck tools/run-desktop.sh tools/run-device.sh support/console/containers/*.sh
+        run: shellcheck tools/run-desktop.sh tools/run-device.sh tools/run-android.sh support/console/containers/*.sh
       - uses: raven-actions/actionlint@v2

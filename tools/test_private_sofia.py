@@ -96,7 +96,7 @@ class PrivateSofiaTests(unittest.TestCase):
             self.assertEqual(
                 workflow.count("/.github/actions/provision-private-sofia@main"), count
             )
-        quality = (ROOT / ".github/workflows/quality.yml").read_text()
+        quality = (ROOT / ".github/workflows/controller-quality.yml").read_text()
         platforms = quality.split("  platforms:\n", 1)[1].split("  coverage:\n", 1)[0]
         self.assertIn("/.github/actions/package-release-sofia@main", platforms)
         action = (

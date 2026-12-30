@@ -45,7 +45,7 @@ jobs:
           ref: ${{ inputs.code_ref || github.sha }}
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring_workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: ${{ inputs.workflow_support_ref }}
           path: .workflow-support
       - name: Match the published samplerate release to the candidate source pin
@@ -140,7 +140,7 @@ jobs:
           ref: ${{ inputs.code_ref || github.sha }}
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring_workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: ${{ inputs.workflow_support_ref }}
           path: .workflow-support
       - name: Verify native target architecture

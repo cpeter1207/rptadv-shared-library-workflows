@@ -107,7 +107,7 @@ jobs:
       - name: Pin approved release manifests
         if: inputs.sync_releases || inputs.companion_watchdog_tag != ''
         id: resolve
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/stage-release-archive@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/stage-release-archive@main
         with:
           resolve: 'true'
           repository: ${{ inputs.released_repository }}
@@ -141,7 +141,7 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Require the previously passed pull-request gate
         if: env.INDEX_ONLY != 'true'
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/verify-main-gate@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/verify-main-gate@main
       - name: Install ASL3 repository and package tools
         if: env.INDEX_ONLY != 'true'
         run: |
@@ -166,7 +166,7 @@ jobs:
       - name: Stage public release manifests
         if: env.INDEX_ONLY == 'true'
         id: manifests
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/stage-release-archive@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/stage-release-archive@main
         with:
           repository: ${{ inputs.companion_watchdog_tag == '' && inputs.released_repository || '' }}
           tag: ${{ inputs.companion_watchdog_tag == '' && inputs.released_tag || '' }}
@@ -174,7 +174,7 @@ jobs:
       - name: Install released shared dependencies
         if: matrix.debian == '13' && (env.INDEX_ONLY != 'true' || steps.manifests.outputs.legacy == 'true')
         id: shared
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
         with:
           ring-version: ${{ inputs.ring_version }}
           samplerate-adapter-version: ${{ inputs.samplerate_adapter_version }}
@@ -198,7 +198,7 @@ jobs:
       - name: Install RNNoise companion packages
         if: env.INDEX_ONLY != 'true'
         id: rnnoise
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-rnnoise-packages@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-rnnoise-packages@main
         with:
           debian: ${{ matrix.debian }}
           suite: ${{ matrix.suite }}
@@ -547,7 +547,7 @@ jobs:
             'asl3-asterisk-modules=2:22.9.0+asl3-3.9.3-1.deb${{ matrix.debian }}'
       - name: Install second supported ASL3 runtime
         if: matrix.asl == '3.10.5'
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-asl3-3105@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-asl3-3105@main
       - name: Install from the published signed repository
         env:
           ARCHIVE_REVISION: ${{ needs.publish.outputs.archive_revision }}
@@ -625,7 +625,7 @@ jobs:
           done
       - name: Prepare the SD image release manifest
         id: image-manifest
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}
@@ -634,7 +634,7 @@ jobs:
         run: gh release upload "$TAG" release/*.deb release/release-manifest.json
       - name: Notify the SD image builder
         continue-on-error: true
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
           repository: ${{ github.repository }}
           tag: ${{ inputs.source_ref }}

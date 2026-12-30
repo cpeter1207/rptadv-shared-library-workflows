@@ -50,7 +50,7 @@ jobs:
           git archive --output="release/$name.tar.gz" --prefix="$name/" HEAD
       - name: Prepare the SD image release manifest
         id: image-manifest
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}
@@ -73,7 +73,7 @@ jobs:
           gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes "${release_flags[@]}" release/*
       - name: Notify the SD image builder
         continue-on-error: true
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
           repository: ${{ github.repository }}
           tag: ${{ github.ref_name }}

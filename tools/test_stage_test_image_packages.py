@@ -58,7 +58,7 @@ class PackageSelectionTests(unittest.TestCase):
         self.assertEqual(len(selected), len(PACKAGES) + len(ASTERISK_PACKAGES) + 1)
 
     def test_exact_controller_stanza_selects_build_targets_and_staged_packages(self):
-        workflow = Path(".github/workflows/test-images.yml").read_text()
+        workflow = Path(".github/workflows/controller-test-images.yml").read_text()
         stage = workflow.split("      - id: revision\n", 1)[1].split("\n  build:", 1)[0]
         program = textwrap.dedent(stage.split("        run: |\n", 1)[1])
         for stanza, kind, clean, installed in (

@@ -26,7 +26,7 @@ def main():
     assert (
         "COPY --from=runtime-packages /test-packages/ /tmp/packages/" in installed_image
     )
-    workflow = Path(".github/workflows/release.yml").read_text()
+    workflow = Path(".github/workflows/controller-release.yml").read_text()
     package_job = workflow.split("  packages:\n", 1)[1].split("  publish:\n", 1)[0]
     assert "actions/restore-debian-build@" in package_job
     assert "dpkg-buildpackage" not in package_job

@@ -183,7 +183,7 @@ class ResourceReport(unittest.TestCase):
 
     def test_suite_reuses_workloads_and_uploads_even_on_failure(self):
         root = REPORTER.parents[1]
-        source = (root / ".github/workflows/quality.yml").read_text()
+        source = (root / ".github/workflows/controller-quality.yml").read_text()
         self.assertRegex(source, r"(?m)^ +(?:command: )?make --assume-old=distcheck ")
         self.assertLess(
             source.index("Verify target architecture"),

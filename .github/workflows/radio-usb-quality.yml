@@ -14,7 +14,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install released shared dependencies
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
       - name: Trust workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify baseline ASL3 runtime
@@ -58,7 +58,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Install released shared dependencies
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
       - name: Trust workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify baseline ASL3 runtime
@@ -83,7 +83,7 @@ jobs:
           path: build/coverage
           if-no-files-found: error
       - name: Install RNNoise companion packages
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-rnnoise-packages@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-rnnoise-packages@main
       - name: Build and install the integration and product Debian packages
         run: |
           DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -b -us -uc
@@ -96,7 +96,7 @@ jobs:
           sha256sum "$module" > /tmp/usbradioplus-tested-module.sha256
           sh tests/container-smoke-test.sh
       - name: Install second supported ASL3 runtime
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-asl3-3105@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-asl3-3105@main
       - name: Load the identical package under ASL3 3.10.5
         run: |
           sha256sum -c /tmp/usbradioplus-tested-module.sha256

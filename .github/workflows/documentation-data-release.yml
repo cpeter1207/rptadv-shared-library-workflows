@@ -44,7 +44,7 @@ jobs:
           git archive --output="release/rpt-advanced-doc-$version.tar.gz" \
             --prefix="rpt-advanced-doc-$version/" HEAD
       - name: Describe the package and source for signed APT and appliance intake
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}

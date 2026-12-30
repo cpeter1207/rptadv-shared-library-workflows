@@ -85,7 +85,7 @@ jobs:
           test "v$(dpkg-deb -f "$1" Version | tr '~' '-')" = "$TAG"
           test -s "rpt-advanced-console_${TAG#v}_source.tar.gz"
           rm source-tree SHA256SUMS
-      - uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release-artifacts
           repository: ${{ github.repository }}
@@ -148,7 +148,7 @@ jobs:
           printf 'manifest-sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"
       - name: Notify the SD image builder
         continue-on-error: true
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
           repository: ${{ github.repository }}
           tag: ${{ github.ref_name }}

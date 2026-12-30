@@ -109,7 +109,7 @@ jobs:
           ref: ${{ inputs.code_ref }}
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring_workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: main
           path: .workflow-support
       - name: Verify native target architecture
@@ -192,7 +192,7 @@ jobs:
           ref: ${{ inputs.code_ref }}
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring_workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: main
           path: .workflow-support
       - name: Download the released samplerate adapter packages
@@ -266,7 +266,7 @@ jobs:
           done
       - name: Prepare the SD image release manifest
         id: image-manifest
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: cpeter1207/rate_adjusting_pcm_ring
@@ -285,7 +285,7 @@ jobs:
             --generate-notes --title "$TAG" "${prerelease[@]}"
       - name: Notify the SD image builder
         continue-on-error: true
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
           repository: cpeter1207/rate_adjusting_pcm_ring
           tag: ${{ inputs.tag }}
@@ -299,7 +299,7 @@ jobs:
       contents: read
     steps:
       - name: Notify USBRadioPlus after release publication
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/dispatch-package-index@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
         with:
           package-repository: cpeter1207/rate_adjusting_pcm_ring
           package-tag: ${{ inputs.tag }}

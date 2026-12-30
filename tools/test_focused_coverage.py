@@ -16,7 +16,7 @@ from io import StringIO
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
-WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/focused-tests.yml"
+WORKFLOW = Path(__file__).resolve().parents[1] / ".github/workflows/controller-focused-tests.yml"
 LAUNCHER = Path(__file__).resolve().with_name("run-in-quality-container.sh")
 
 

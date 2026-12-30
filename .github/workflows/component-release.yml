@@ -48,7 +48,7 @@ jobs:
         run: |
           for arch in amd64 arm64; do (cd "$arch" && sha256sum --strict -c SHA256SUMS); done
           GITHUB_REF_NAME=$COMPONENT_TAG bash "$RUNNER_TEMP/stage-component.sh"
-      - uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}

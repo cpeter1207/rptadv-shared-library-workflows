@@ -33,6 +33,6 @@ jobs:
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           sudo chmod u+rw /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-      - uses: cpeter1207/rpt-advanced-web-console-workflows/.github/actions/android@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/android@main
         env:
           RPT_ANDROID_NATIVE_AX: ${{ inputs.android_native_ax && '1' || '0' }}

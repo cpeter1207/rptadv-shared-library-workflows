@@ -806,7 +806,7 @@ apt-get() {
                 self.assertFalse(fixture_dir.exists())
 
     def test_only_verify_and_coverage_opt_into_api_fixture(self):
-        quality = (ROOT / ".github/workflows/quality.yml").read_text()
+        quality = (ROOT / ".github/workflows/controller-quality.yml").read_text()
         self.assertEqual(quality.count("          api-fixture:"), 2)
         self.assertIn("api-fixture: ${{ matrix.task == 'verify' }}", quality)
         self.assertIn("api-fixture: 'true'", quality.split("  coverage:", 1)[1])

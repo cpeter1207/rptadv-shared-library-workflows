@@ -18,14 +18,14 @@ class WorkflowContracts(unittest.TestCase):
     """Protect native platform coverage and the split-package release path."""
 
     def test_quality_image_bootstrap_has_no_release_dependency_cycle(self):
-        source = (ROOT / ".github/workflows/containers.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-containers.yml").read_text()
         quality = source.split("  build-quality:\n", 1)[1].split("  quality-manifest:", 1)[0]
         self.assertIn("target: quality", quality)
         self.assertNotIn("install-shared-dependencies", quality)
         self.assertNotIn("shared_packages=", quality)
 
     def test_package_matrix_builds_once_per_architecture(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         builds = [json.loads(value)["include"] for value in re.findall(
             r"build_matrix='([^']+)'", source
         )]
@@ -40,7 +40,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertNotIn("ASL_RADIO_API", source)
 
     def test_published_package_is_verified_under_both_runtimes(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         verification = json.loads(re.search(
             r"verify_matrix='([^']+)'", source
         ).group(1))["include"]
@@ -52,7 +52,7 @@ class WorkflowContracts(unittest.TestCase):
         })
 
     def test_release_installer_verifies_the_same_signed_snapshot_it_published(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         publisher, tail = source.split("  publish:\n", 1)[1].split("  deploy:\n", 1)
         verify = tail.split("  verify:\n", 1)[1].split("  publish-image-inputs:", 1)[0]
         self.assertIn("archive_revision: ${{ steps.archive.outputs.revision }}", publisher)
@@ -65,7 +65,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertIn('"$USBRADIOPLUS_REPOSITORY_URL/install-usbradioplus.sh"', verify)
 
     def test_required_gate_loads_identical_module_before_and_after_runtime_change(self):
-        source = (ROOT / ".github/workflows/quality.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-quality.yml").read_text()
         self.assertEqual(source.count("sh tests/container-smoke-test.sh"), 2)
         self.assertLess(source.index("sha256sum \"$module\""),
                         source.index("Install second supported ASL3 runtime"))
@@ -77,7 +77,7 @@ class WorkflowContracts(unittest.TestCase):
         self.assertNotIn("ASL_LEGACY_INCLUDEDIR", source)
 
     def test_quality_install_resolves_declared_runtime_dependencies(self):
-        source = (ROOT / ".github/workflows/quality.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-quality.yml").read_text()
         self.assertIn(
             "DEBIAN_FRONTEND=noninteractive apt-get install -y ../usbradioplus_*.deb",
             source,
@@ -88,7 +88,7 @@ class WorkflowContracts(unittest.TestCase):
 
     def test_quality_installer_resolves_the_exact_candidate_tuner(self):
         """Use APT's real resolver with local candidates and an empty status database."""
-        source = (ROOT / ".github/workflows/quality.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-quality.yml").read_text()
         command = re.search(
             r"DEBIAN_FRONTEND=noninteractive apt-get install -y .*?(?=\n          module=)",
             source,
@@ -160,7 +160,7 @@ apt-get() {
                 self.assertRegex(result.stdout, rf"(?m)^Inst {re.escape(package)} ")
 
     def test_release_stages_and_checks_split_product_packages(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         build = source.split("      - name: Build USBRadioPlus", 1)[1].split(
             "      - uses: actions/upload-artifact", 1
         )[0]
@@ -178,7 +178,7 @@ apt-get() {
         self.assertIn('libusbradioplus-product1 (= $product_version)', build)
 
     def test_release_artifact_staging_keeps_the_tuner_and_its_optional_symbols(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         staging = source.split("          mkdir -p package-output\n", 1)[1].split(
             "          printf 'suite=", 1
         )[0]
@@ -235,7 +235,7 @@ apt-get() {
                 self.assertEqual(path.read_text(), path.name)
 
     def test_shared_release_refresh_does_not_build_consumer_packages(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         matrix = source.split("  select_package_matrix:\n", 1)[1].split("  build:\n", 1)[0]
         self.assertIn("INDEX_ONLY: ${{ inputs.sync_releases || inputs.released_repository != '' }}", matrix)
         self.assertIn('if [[ "$INCLUDE_DEBIAN12" == "true" && "$INDEX_ONLY" != "true" ]]', matrix)
@@ -532,7 +532,7 @@ sleep() { :; }
 
 
     def test_repository_omits_both_obsolete_asl3105_packages(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         classifier = re.search(
             r'(?ms)^            case "\$package" in\n.*?^            esac$', source
         ).group(0)
@@ -709,7 +709,7 @@ sleep() { :; }
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertCountEqual(log.read_text().splitlines(), expected)
-        workflow = (ROOT / ".github/workflows/packages.yml").read_text()
+        workflow = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         self.assertIn("default: v3.0.0-alpha2", workflow)
         self.assertIn("default: v0.2.0-alpha.4", workflow)
 
@@ -735,7 +735,7 @@ sleep() { :; }
             self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_package_workflow_passes_release_event_versions_to_dependency_downloads(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         self.assertIn("ring_version:", source)
         self.assertIn("samplerate_adapter_version:", source)
         self.assertIn("ring-version: ${{ inputs.ring_version }}", source)
@@ -745,7 +745,7 @@ sleep() { :; }
         )
 
     def test_package_workflow_forwards_only_released_library_identity(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         self.assertIn("released_repository:", source)
         self.assertIn("released_tag:", source)
         self.assertIn("released-repository: ${{ inputs.released_repository }}", source)
@@ -753,14 +753,14 @@ sleep() { :; }
         self.assertNotIn("released-ref:", source)
 
     def test_index_only_caller_can_omit_the_package_build_version(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         version = source.split("      package_version:\n", 1)[1].split("      package_revision:", 1)[0]
         self.assertIn("required: false", version)
         self.assertIn("default: ''", version)
         self.assertIn('test -n "$package_version" || package_version=$(cat VERSION)', source)
 
     def test_noop_reconciliation_does_not_sign_or_send_a_pages_deployment(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         publisher, tail = source.split("  publish:\n", 1)[1].split("  deploy:\n", 1)
         command = publisher.split("      - name: Check for archive changes\n", 1)[1]
         command = textwrap.dedent(command.split("        run: |\n", 1)[1].split("      - name:", 1)[0])
@@ -785,7 +785,7 @@ sleep() { :; }
         self.assertIn("if: needs.publish.outputs.archive_revision != ''", tail)
 
     def test_a_new_build_cannot_replace_an_existing_package_version_in_either_mode(self):
-        source = (ROOT / ".github/workflows/packages.yml").read_text()
+        source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
         marker = "            # Preserve signed package identities before merging the old pool.\n"
         copy = textwrap.dedent(source.split(marker, 1)[1].split("\n          fi\n", 1)[0])
         filename = "same-version_1.2.3_all.deb"

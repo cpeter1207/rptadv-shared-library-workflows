@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 class ReleaseIndexDispatch(unittest.TestCase):
     def setUp(self):
-        self.workflow = (ROOT / ".github/workflows/release.yml").read_text()
+        self.workflow = (ROOT / ".github/workflows/controller-release.yml").read_text()
 
     def test_dispatch_token_is_an_optional_reusable_workflow_secret(self):
         interface = self.workflow.split("permissions:", 1)[0]

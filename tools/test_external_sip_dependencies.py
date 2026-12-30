@@ -119,9 +119,9 @@ class ExternalSipTests(unittest.TestCase):
 
     def test_sofia_steps_remain_guarded(self):
         for name, total in (("preflight", 1), ("quality", 3), ("documentation", 1), ("release", 1)):
-            text = (ROOT / f".github/workflows/{name}.yml").read_text()
+            text = (ROOT / f".github/workflows/controller-{name}.yml").read_text()
             self.assertEqual(text.count(GUARD), total, name)
-        release = (ROOT / ".github/workflows/release.yml").read_text()
+        release = (ROOT / ".github/workflows/controller-release.yml").read_text()
         self.assertIn("if: needs.packages.outputs.external-sip != 'true'", release)
 
     def test_image_uses_signed_sofia_or_builds_the_legacy_pair(self):
@@ -163,7 +163,7 @@ class ExternalSipTests(unittest.TestCase):
                                      expected)
 
     def test_release_package_assets_follow_the_two_profiles(self):
-        release = (ROOT / ".github/workflows/release.yml").read_text()
+        release = (ROOT / ".github/workflows/controller-release.yml").read_text()
         steps = release.split("      - name: Recover the qualified Sofia package inventory\n", 1)[1]
         shell = textwrap.dedent(steps.split("        run: |\n", 1)[1].split("      - uses:", 1)[0])
         for external in ("true", ""):

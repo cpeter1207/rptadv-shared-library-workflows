@@ -99,7 +99,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rpt_advanced-workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           path: .quality-tools
           persist-credentials: false
       - name: Stage the signed DTMF development and runtime libraries

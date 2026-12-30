@@ -31,7 +31,7 @@ jobs:
           ref: ${{ inputs.code_ref }}
           fetch-depth: 0
       - name: Install released shared dependencies
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
       - name: Trust workspace
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Verify baseline ASL3 runtime

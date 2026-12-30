@@ -186,7 +186,7 @@ jobs:
           done
       - name: Prepare the SD image release manifest
         id: image-manifest
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: cpeter1207/rptadv-portaudio-alsa-adapter
@@ -205,7 +205,7 @@ jobs:
             --generate-notes --title "$TAG" "${prerelease[@]}"
       - name: Notify the SD image builder
         continue-on-error: true
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
           repository: cpeter1207/rptadv-portaudio-alsa-adapter
           tag: ${{ inputs.tag }}
@@ -213,7 +213,7 @@ jobs:
           token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}
       - name: Refresh signed package index
         if: env.INDEX_TOKEN != ''
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/dispatch-package-index@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
         with:
           package-repository: ${{ github.repository }}
           package-tag: ${{ inputs.tag }}

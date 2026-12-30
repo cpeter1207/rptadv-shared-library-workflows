@@ -61,10 +61,10 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Require the previously passed pull-request gate
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/verify-main-gate@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/verify-main-gate@main
 
       - name: Install released shared dependencies
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
 
       - name: Install ASL3 repository and build dependencies
         shell: bash

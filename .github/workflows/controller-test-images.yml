@@ -68,7 +68,7 @@ jobs:
         run: docker ps -aq --filter label=rpt_advanced.test=true | xargs -r docker rm -f
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rpt_advanced-workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: main
       - uses: actions/checkout@v7
         with:

@@ -31,12 +31,12 @@ jobs:
           ref: ${{ inputs.code_ref || github.sha }}
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
         with:
           install: 'true'
       - name: Provision pinned private Sofia for CI only
         if: steps.shared-dependencies.outputs.external-sip != 'true'
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/provision-private-sofia@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/provision-private-sofia@main
       - name: Check formatting, analysis, and documentation concurrently
         run: make -j3 quality
   platforms:
@@ -61,13 +61,13 @@ jobs:
           ref: ${{ inputs.code_ref || github.sha }}
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
         with:
           install: 'true'
           api-fixture: ${{ matrix.task == 'verify' }}
       - name: Install the native Sofia packages
         if: steps.shared-dependencies.outputs.external-sip != 'true'
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/package-release-sofia@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/package-release-sofia@main
       - name: Verify target architecture
         id: native-architecture
         env:
@@ -75,7 +75,7 @@ jobs:
         run: test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
       - name: Stage offline phone systemd prerequisites
         if: ${{ inputs.phone_systemd_fixtures && matrix.task == 'verify' && !(inputs.amd64_suite_in_coverage && matrix.arch == 'amd64') }}
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/resource-report@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: phone-systemd-inputs-${{ matrix.arch }}
           command: >-
@@ -87,7 +87,7 @@ jobs:
         env:
           RPTADV_COVERAGE_JOB_CONTAINER: ${{ job.container.id }}
           RPTADV_USE_MANAGED_PHONE_FIXTURES: ${{ inputs.phone_systemd_fixtures }}
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/resource-report@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: platform-verify-debian13-${{ matrix.arch }}
           command: >-
@@ -101,13 +101,13 @@ jobs:
       # Check the source archive before dpkg generates files below debian/.
       - name: Check the extracted source archive
         if: ${{ matrix.task == 'package' }}
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/resource-report@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: source-archive-debian13-${{ matrix.arch }}
           command: make distcheck
       - name: Package with resource observations
         if: ${{ !cancelled() && matrix.task == 'package' && steps.native-architecture.outcome == 'success' }}
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/resource-report@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: packaging-debian13-${{ matrix.arch }}
           command: env DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
@@ -122,19 +122,19 @@ jobs:
           ref: ${{ inputs.code_ref || github.sha }}
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/install-shared-dependencies@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
         with:
           install: 'true'
           api-fixture: 'true'
       - name: Provision pinned private Sofia for CI only
         if: steps.shared-dependencies.outputs.external-sip != 'true'
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/provision-private-sofia@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/provision-private-sofia@main
       - name: Install the Docker client for isolated coverage fixtures
         run: apt-get install -y --no-install-recommends docker-cli
       - name: Stage offline systemd fixture prerequisites for coverage
         env:
           RPTADV_USE_MANAGED_PHONE_FIXTURES: ${{ inputs.phone_systemd_fixtures }}
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/resource-report@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: signed-systemd-fixture-inputs-amd64
           command: >-
@@ -143,7 +143,7 @@ jobs:
             "$GITHUB_WORKSPACE/dependencies/packages/phone-systemd" libgsm1 libspandsp2t64
             ; fi
       - name: Collect amd64 coverage with resource observations
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/resource-report@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         env:
           RPTADV_COVERAGE_JOB_CONTAINER: ${{ job.container.id }}
           RPTADV_USE_MANAGED_PHONE_FIXTURES: ${{ inputs.phone_systemd_fixtures }}

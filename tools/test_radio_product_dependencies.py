@@ -196,7 +196,7 @@ apt-get() {
         )
 
     def check_installed_package(self, package, path, subdir, arch, *, inline=False, extra=()):
-        file = ROOT / ".github/workflows/test-images.yml"
+        file = ROOT / ".github/workflows/controller-test-images.yml"
         start = "          verify_signed_file() {"
         end = '          if [[ "$CLEAN_KIND" == standalone ]]; then'
         s = file.read_text()
@@ -603,7 +603,7 @@ dpkg-deb() { printf '%s\\n' "$TEST_USB_VERSION"; }
             )
 
     def test_image_checks_product_abi_header_and_soname(self):
-        source = (ROOT / ".github/workflows/images.yml").read_text()
+        source = (ROOT / ".github/workflows/controller-images.yml").read_text()
         self.assertIn(
             'pkg-config --variable=abi_version usbradioplus_product)" = 1', source
         )
@@ -808,7 +808,7 @@ CALLBACK_FIELDS
 
     def test_quality_image_supplies_product_speech_peer_linker(self):
         dockerfile = (ROOT / "containers/quality.Dockerfile").read_text()
-        verification = (ROOT / ".github/workflows/images.yml").read_text()
+        verification = (ROOT / ".github/workflows/controller-images.yml").read_text()
         self.assertIn("libsystemd-dev", dockerfile.split())
         self.assertIn("dpkg-query -W libsystemd-dev", verification)
         self.assertIn("pkg-config --variable=libdir libsystemd", verification)
@@ -837,7 +837,7 @@ CALLBACK_FIELDS
 
     def test_image_supplies_site_adapter_dependencies(self):
         dockerfile = (ROOT / "containers/quality.Dockerfile").read_text()
-        verification = (ROOT / ".github/workflows/images.yml").read_text()
+        verification = (ROOT / ".github/workflows/controller-images.yml").read_text()
         for package in ("libsensors-dev", "libsensors5", "libgpiod-dev", "libgpiod3"):
             self.assertIn(package, dockerfile)
             self.assertIn(package, verification)
@@ -846,7 +846,7 @@ CALLBACK_FIELDS
         self.assertIn("0.1.0~alpha35-1.deb13", verification)
 
     def test_image_rejects_pre_alpha35_runtime_and_development_packages(self):
-        source = (ROOT / ".github/workflows/images.yml").read_text()
+        source = (ROOT / ".github/workflows/controller-images.yml").read_text()
         checks = re.findall(
             r"(?m)^ *dpkg --compare-versions .*libusbradioplus-product[^\n]+", source
         )
@@ -884,7 +884,7 @@ dpkg-query() {
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
     def test_image_verification_shell(self):
-        source = (ROOT / ".github/workflows/images.yml").read_text()
+        source = (ROOT / ".github/workflows/controller-images.yml").read_text()
         script = source.split('"$IMAGE" sh -c \'\n', 1)[1].split("\n          '\n", 1)[
             0
         ]
@@ -896,7 +896,7 @@ dpkg-query() {
         )
 
     def test_image_iax_probe_requires_the_installed_abi2_library(self):
-        source = (ROOT / ".github/workflows/images.yml").read_text()
+        source = (ROOT / ".github/workflows/controller-images.yml").read_text()
         probe = source.split("            pkg-config --exists rptadv_iax2 &&\n", 1)[
             1
         ].split("            jq --version &&\n", 1)[0]
@@ -1029,7 +1029,7 @@ pkg-config() {
             self.assertEqual(set(actual), expected)
 
     def test_image_checks_new_owner_and_provider_sonames(self):
-        source = (ROOT / ".github/workflows/images.yml").read_text()
+        source = (ROOT / ".github/workflows/controller-images.yml").read_text()
         for package, pc_name, soname in (
             ("librptadvradio5", "rptadvradio", "librptadvradio.so.5"),
             (

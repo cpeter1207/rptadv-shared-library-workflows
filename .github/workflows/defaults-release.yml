@@ -50,7 +50,7 @@ jobs:
             --prefix="rpt-advanced-defaults-$version/" HEAD
       - name: Prepare the SD image release manifest
         id: image-manifest
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}
@@ -65,13 +65,13 @@ jobs:
         env:
           INDEX_TOKEN: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
         if: env.INDEX_TOKEN != ''
-        uses: cpeter1207/USBRadioPlus-Workflows/actions/dispatch-package-index@main
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
         with:
           package-repository: ${{ github.repository }}
           package-tag: ${{ github.ref_name }}
           token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
       - name: Notify the SD image builder
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
           repository: ${{ github.repository }}
           tag: ${{ github.ref_name }}
