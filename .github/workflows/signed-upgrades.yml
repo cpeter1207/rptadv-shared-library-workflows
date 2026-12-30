@@ -12,7 +12,7 @@ on:
         type: string
       packages:
         required: true
-        description: One line per component containing candidate version, runtime package and SDK package
+        description: One line per component containing the candidate version and runtime package, plus its SDK if it ships one
         type: string
 permissions:
   contents: read
