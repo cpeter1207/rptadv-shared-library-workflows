@@ -102,12 +102,21 @@ jobs:
           repository: cpeter1207/rpt_advanced-workflows
           path: .quality-tools
           persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          repository: cpeter1207/librptadvdtmf
-          ref: 6ffd7d25e3d4880234e0eff4d33d943be7465bf5
-          path: .test-dtmf
-          persist-credentials: false
+      - name: Stage the signed DTMF development and runtime libraries
+        shell: bash
+        run: |
+          mkdir .test-dtmf
+          cd .test-dtmf
+          release=https://github.com/cpeter1207/rpt-advanced-DSP/releases/download/librptadvdtmf%2Fv0.1.0-alpha.5
+          for name in librptadvdtmf1 librptadvdtmf-dev; do
+            file=${name}_0.1.0.alpha5-2_amd64.deb
+            curl --fail --location --silent --show-error --retry 3 "$release/$file" -o "$file"
+          done
+          sha256sum -c <<'HASHES'
+          a5c4e04740f76af7f302edef481460a1bbb565e5f370ebf75044e84ff71a8be6  librptadvdtmf1_0.1.0.alpha5-2_amd64.deb
+          49a99b274acede659b0e2b08cad0d2f4447853d5566afcbe03891900ccd72983  librptadvdtmf-dev_0.1.0.alpha5-2_amd64.deb
+          HASHES
+          for file in *.deb; do dpkg-deb -x "$file" .; done
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/librptadviax2
@@ -159,11 +168,8 @@ jobs:
               cp -a .test-ring/. "$ring_source/"
               make -C "$ring_source" all install CARGO="cargo +1.85.0" \
                 PREFIX="$PWD/.test-sdk" LIBDIR="$PWD/.test-sdk/lib"
-              export CARGO_TARGET_DIR=/tmp/echolink-dtmf-target
-              dtmf_source=$(mktemp -d /tmp/echolink-dtmf-source.XXXXXX)
-              cp -a .test-dtmf/. "$dtmf_source/"
-              make -C "$dtmf_source" all install CARGO="cargo +1.85.0" \
-                PREFIX="$PWD/.test-sdk" LIBDIR="$PWD/.test-sdk/lib"
+              cp -a .test-dtmf/usr/lib/x86_64-linux-gnu/librptadvdtmf.so* .test-sdk/lib/
+              cp -a .test-dtmf/usr/include/. .test-sdk/include/
               # Exercise the actual complete provider table, not only mock
               # host fixtures. The account tests use loopback identities only.
               export CARGO_TARGET_DIR=/tmp/echolink-provider-target
