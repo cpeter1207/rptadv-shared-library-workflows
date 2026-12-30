@@ -98,7 +98,7 @@ jobs:
         if: ${{ !inputs.reuse_packages }}
         with:
           repository: cpeter1207/rpt_advanced-workflows
-          ref: ${{ inputs.native_media && 'f57c17cdbc209a55a396b57dcd5cce9c3d84b809' || 'main' }}
+          ref: ${{ inputs.native_media && 'a0d5508958ecfcf2e2003d71d35000a77d1a465b' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned release image
