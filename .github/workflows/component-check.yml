@@ -1,0 +1,70 @@
+name: Check one component
+on:
+  workflow_call:
+    inputs:
+      component:
+        required: true
+        type: string
+      phase:
+        required: true
+        type: string
+      arch:
+        default: amd64
+        type: string
+      catalog:
+        default: false
+        type: boolean
+jobs:
+  check:
+    runs-on: ${{ inputs.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        if: ${{ !inputs.catalog }}
+        with:
+          repository: cpeter1207/rpt_advanced-workflows
+          ref: c903410c09fba6cb32a8a0a646c59ce6f418d1e9
+          path: workflow-tools
+          persist-credentials: false
+      - id: setup
+        env:
+          UNIT: ${{ inputs.component }}
+        run: bash tools/component-check.sh setup "$UNIT"
+      - id: compiler
+        if: ${{ !inputs.catalog }}
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@51fd514156d85c7a0f04aaecba42f56f0bfe1d5e
+        with:
+          image: ${{ steps.setup.outputs.image }}
+          checkout: ${{ steps.setup.outputs.checkout }}
+          component: ${{ inputs.component }}
+      - env:
+          UNIT: ${{ inputs.component }}
+          PHASE: ${{ inputs.phase }}
+          ARCH: ${{ inputs.arch }}
+          CACHED_QUALITY_IMAGE: ${{ steps.compiler.outputs.image }}
+        run: bash tools/component-check.sh "$PHASE" "$UNIT" "$ARCH"
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.phase == 'native' && inputs.arch == 'amd64' && !inputs.catalog
+        with:
+          name: coverage-${{ inputs.component }}-amd64
+          path: ${{ steps.setup.outputs.checkout }}/build/coverage
+      - name: Bind verified packages to their source
+        if: inputs.phase == 'native'
+        run: |
+          test -n "$(find qualified -maxdepth 1 -type f -name '*.deb' -print -quit)"
+          git rev-parse 'HEAD^{tree}' > qualified/source-tree
+          (cd qualified && sha256sum -- * > ../qualified.sha256 && mv ../qualified.sha256 SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        if: inputs.phase == 'native'
+        with:
+          name: packages-${{ inputs.component }}-${{ inputs.arch }}
+          path: qualified/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/finish-compiler-cache@51fd514156d85c7a0f04aaecba42f56f0bfe1d5e
+        if: ${{ !inputs.catalog }}
+        with:
+          checkout: ${{ steps.setup.outputs.checkout }}
+          image: ${{ steps.compiler.outputs.image }}

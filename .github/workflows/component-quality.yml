@@ -1,0 +1,78 @@
+name: Qualify changed components
+on:
+  workflow_call:
+    inputs:
+      root:
+        type: string
+        required: true
+      shared-path:
+        type: string
+        default: ''
+      catalog:
+        type: boolean
+        default: false
+permissions:
+  contents: read
+jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    outputs:
+      components: ${{ steps.select.outputs.components }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          ROOT: ${{ inputs.root }}
+          SHARED: ${{ inputs.shared-path }}
+        shell: python
+        run: |
+          import json
+          import os
+          import re
+          import subprocess
+          from pathlib import Path
+
+          root = Path(os.environ["ROOT"])
+          units = {p.name for p in root.iterdir() if p.is_dir()}
+          if not units or not all(re.fullmatch(r"[a-z][a-z0-9-]*", u) for u in units):
+              raise ValueError("Invalid component inventory")
+          diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", os.environ["BASE"], "HEAD"])
+          selected = set()
+          shared = os.environ["SHARED"]
+          for item in filter(None, os.fsdecode(diff).split("\0")):
+              parts = Path(item).parts
+              if len(parts) < 3 or parts[0] != str(root) or parts[1] not in units or (shared and item.startswith(shared)):
+                  selected.update(units)
+              else:
+                  selected.add(parts[1])
+          with open(os.environ["GITHUB_OUTPUT"], "a") as out:
+              print("components=" + json.dumps(sorted(selected)), file=out)
+  static:
+    needs: changes
+    if: ${{ !inputs.catalog && needs.changes.outputs.components != '[]' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.changes.outputs.components) }}
+    uses: ./.github/workflows/component-check.yml
+    with:
+      component: ${{ matrix.component }}
+      phase: quality
+  native:
+    needs: [changes, static]
+    if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.components != '[]' && (needs.static.result == 'success' || (inputs.catalog && needs.static.result == 'skipped')) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        component: ${{ fromJSON(needs.changes.outputs.components) }}
+        arch: [amd64, arm64]
+    uses: ./.github/workflows/component-check.yml
+    with:
+      component: ${{ matrix.component }}
+      phase: native
+      arch: ${{ matrix.arch }}
+      catalog: ${{ inputs.catalog }}
