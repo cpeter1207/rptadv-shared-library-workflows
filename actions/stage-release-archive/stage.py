@@ -55,6 +55,7 @@ COMPONENTS = {
         },
         {"amd64", "arm64"},
     ),
+    "cpeter1207/rpt-advanced-doc": ({"rpt-advanced-doc"}, {"all"}),
     "cpeter1207/rpt-advanced-lang-en-us": ({"rpt-advanced-lang-en-us"}, {"all"}),
     "cpeter1207/rpt-advanced-lang-af": ({"rpt-advanced-lang-af"}, {"all"}),
     "cpeter1207/rpt-advanced-lang-ca": ({"rpt-advanced-lang-ca"}, {"all"}),

@@ -114,6 +114,26 @@ class ReleaseIntake(unittest.TestCase):
         return self.module().stage_release(self.repository, metadata, arch, self.output, index or {},
                                            download or self.download)
 
+    def test_documentation_release_is_portable_and_publisher_specific(self):
+        name = "rpt-advanced-doc"
+        self.repository = f"cpeter1207/{name}"
+        package = self.add_package(name, "all")
+        release = self.release([package])
+        self.assertTrue(self.run_stage(release, "amd64"))
+        self.assertEqual(list(self.output.iterdir()), [])
+        self.assertTrue(self.run_stage(release, "arm64"))
+        path, = self.output.iterdir()
+        self.assertEqual(hashlib.sha256(path.read_bytes()).hexdigest(), package["sha256"])
+        path.unlink()
+        for wrong in (self.add_package(name, "arm64"), self.add_package(CATALOG, "all")):
+            with self.assertRaisesRegex(ValueError, "publisher"):
+                self.run_stage(self.release([wrong]), "arm64")
+        self.repository = f"cpeter1207/{CATALOG}"
+        with self.assertRaisesRegex(ValueError, "publisher"):
+            self.run_stage(self.release([dict(package, source=self.repository,
+                                              url=self.prefix + path.name)]), "arm64")
+        self.assertEqual(list(self.output.iterdir()), [])
+
     def test_language_release_contains_one_portable_catalog(self):
         self.repository = f"cpeter1207/{CATALOG}"
         package = self.add_package(CATALOG, "all")

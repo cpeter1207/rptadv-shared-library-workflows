@@ -562,6 +562,7 @@ sleep() { :; }
             "/incoming/rpt-advanced-watchdog_0.1.0.alpha1-1_all.deb",
             "/incoming/rpt-advanced-management_0.1.0.alpha1-1_amd64.deb",
             "/incoming/rpt-advanced-management-dbgsym_0.1.0.alpha1-1_arm64.deb",
+            "/incoming/rpt-advanced-doc_1.0.0-1_all.deb",
             "/incoming/rpt-advanced-lang-en-us_1.0.0-1_all.deb",
             "/incoming/rpt-advanced-lang-es_1.0.0-1_all.deb",
             "/incoming/rpt-advanced-lang-fr_1.0.0-1_all.deb",

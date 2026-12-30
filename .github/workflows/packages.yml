@@ -407,7 +407,7 @@ jobs:
               */usbradioplus-asl3105_*|*/usbradioplus-asl3105-dbgsym_*) continue ;;
               */librate-adjusting-pcm-ring*|*/librptadv*|*/librnnoise0_*|*/librnnoise-dev_*|\
               */rpt-advanced_*|*/app-rpt-advanced_*|*/rpt-advanced-cli_*|*/rpt-advanced-defaults_*|\
-              */rpt-advanced-console_*|*/rpt-advanced-watchdog_*|\
+              */rpt-advanced-doc_*|*/rpt-advanced-console_*|*/rpt-advanced-watchdog_*|\
               */rpt-advanced-lang-en-us_*|\
               */rpt-advanced-lang-es_*|\
               */rpt-advanced-lang-fr_*|\
