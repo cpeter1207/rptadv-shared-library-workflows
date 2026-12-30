@@ -811,9 +811,12 @@ apt-get() {
         self.assertEqual(quality.count("          api-fixture:"), 2)
         self.assertIn("api-fixture: ${{ matrix.task == 'verify' }}", quality)
         self.assertIn("api-fixture: 'true'", quality.split("  coverage:", 1)[1])
+        product = (ROOT / ".github/workflows/controller-product-quality.yml").read_text()
+        self.assertEqual(product.count("          api-fixture:"), 1)
+        self.assertIn("api-fixture: ${{ matrix.task == 'verify' }}", product)
         others = (ROOT / ".github/workflows").glob("*.yml")
         self.assertFalse(any("api-fixture:" in other.read_text() for other in others
-                             if other.name != "quality.yml"))
+                             if other.name not in {"controller-quality.yml", "controller-product-quality.yml"}))
 
     def provider(self, name, version=FIRST):
         runtime = f"librptadv{name}1"

@@ -10,12 +10,19 @@ import tempfile
 import textwrap
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 
 
 class WorkflowContracts(unittest.TestCase):
     """Protect native platform coverage and the split-package release path."""
+
+    def setUp(self):
+        action = ROOT / "actions/install-shared-dependencies"
+        environment = patch.dict(os.environ, GITHUB_ACTION_PATH=str(action))
+        environment.start()
+        self.addCleanup(environment.stop)
 
     def test_quality_image_bootstrap_has_no_release_dependency_cycle(self):
         source = (ROOT / ".github/workflows/radio-usb-containers.yml").read_text()

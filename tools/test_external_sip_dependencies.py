@@ -51,6 +51,7 @@ def gate(root, control):
         ["bash", "-euo", "pipefail", "-c", shell],
         cwd=root, capture_output=True, text=True, check=False,
         env={**os.environ, "GITHUB_WORKSPACE": str(root),
+             "GITHUB_ACTION_PATH": str(ROOT / ".github/actions/install-shared-dependencies"),
              "GITHUB_OUTPUT": str(root / "output"), "REQUESTS": str(root / "requests")},
     )
 
