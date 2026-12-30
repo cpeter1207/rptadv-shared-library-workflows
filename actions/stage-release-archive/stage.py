@@ -138,11 +138,30 @@ DSP_PACKAGES = {
         "librnnoise0", "librnnoise-dev",
     },
 }
-MIXED_PUBLISHERS = {"cpeter1207/rpt-advanced-media", "cpeter1207/rpt-advanced-api"}
+GROUPED_PACKAGE_SCOPES = {
+    "librptadvschedule": ({"librptadvschedule1", "librptadvschedule1-dbgsym", "librptadvschedule-dev"}, {"amd64", "arm64"}),
+    "librptadvtemplate": ({"librptadvtemplate1", "librptadvtemplate1-dbgsym", "librptadvtemplate-dev"}, {"amd64", "arm64"}),
+    "librptadvradio": ({"librptadvradio5", "librptadvradio5-dbgsym", "librptadvradio-dev"}, {"amd64", "arm64"}),
+    "librptadvremote": ({"librptadvremote1", "librptadvremote1-dbgsym", "librptadvremote-dev"}, {"amd64", "arm64"}),
+    "rate_adjusting_pcm_ring": ({"librate-adjusting-pcm-ring3", "librate-adjusting-pcm-ring3-dev"}, {"amd64", "arm64"}),
+    "web-console": ({"rpt-advanced-console"}, {"all"}),
+    "watchdog": ({"rpt-advanced-watchdog"}, {"all"}),
+    "rpt-advanced-defaults": ({"rpt-advanced-defaults"}, {"all"}),
+}
+MIXED_PUBLISHERS = {"cpeter1207/rpt_advanced", "cpeter1207/rpt-advanced-media", "cpeter1207/rpt-advanced-api"}
 GROUPS = {
+    "cpeter1207/rpt_advanced": {name: f"cpeter1207/{name}" for name in (
+        "librptadvschedule", "librptadvtemplate", "rate_adjusting_pcm_ring",
+        "librptadvstatus", "librptadvcontrollerapi", "rpt-advanced-doc", "rpt-advanced-defaults",
+    )} | {
+        "api": "cpeter1207/rpt-advanced-api",
+        "management": "cpeter1207/rpt-advanced-management-releases",
+        "web-console": "cpeter1207/rpt-advanced-web-console",
+        "watchdog": "cpeter1207/rpt-advanced-watchdog",
+    },
     "cpeter1207/rpt-advanced-media": {name: f"cpeter1207/{name}" for name in ("librptadvmedia", "librptadvmorse", "librptadvtone")},
     "cpeter1207/rpt-advanced-api": {name: f"cpeter1207/{name}" for name in ("librptadvcontrollerapi", "librptadvstatus")},
-    "cpeter1207/rpt-advanced-hardware": {name: f"cpeter1207/{name}" for name in ("rptadv-gpio-adapter", "rpt-advanced-gpiod-adapter", "rpt-advanced-hwmon-adapter", "rptadv-hamlib-adapter", "rptadv-portaudio-alsa-adapter", "librptadvsignaling")},
+    "cpeter1207/rpt-advanced-hardware": {name: f"cpeter1207/{name}" for name in ("rptadv-gpio-adapter", "rpt-advanced-gpiod-adapter", "rpt-advanced-hwmon-adapter", "rptadv-hamlib-adapter", "rptadv-portaudio-alsa-adapter", "librptadvsignaling", "librptadvradio", "librptadvremote")},
     DSP: {unit: f"cpeter1207/{unit}" for unit in DSP_PACKAGES},
     "cpeter1207/rpt-advanced-language-packs": {
         repo.split("-lang-")[1]: repo for repo in COMPONENTS if "-lang-" in repo
@@ -252,7 +271,7 @@ def stage_release(repository, release, architecture, output, index, fetch=downlo
         require(assets.get(MANIFEST, {}).get("digest") == pinned_digest,
                 f"Published manifest changed during reconciliation: {repository}/{tag}")
     if MANIFEST not in assets:
-        require(owner not in COMPONENTS and repository != DSP, f"{repository} requires a release manifest")
+        require(owner not in COMPONENTS and "/" not in tag and repository != DSP, f"{repository} requires a release manifest")
         return False
     with tempfile.TemporaryDirectory(dir=output) as work:
         temporary = Path(work)
@@ -307,6 +326,10 @@ def stage_release(repository, release, architecture, output, index, fetch=downlo
             if repository == DSP:
                 require(package in DSP_PACKAGES[tag.split("/")[0]] and arch in {"amd64", "arm64"},
                         f"Unapproved publisher or architecture for {name}")
+            unit = tag.partition("/")[0] if "/" in tag else None
+            if unit in GROUPED_PACKAGE_SCOPES:
+                names, architectures = GROUPED_PACKAGE_SCOPES[unit]
+                require(package in names and arch in architectures, f"Unapproved component package: {name}")
             if owner in COMPONENTS or package in OWNERS:
                 require(OWNERS.get(package) == owner and arch in COMPONENTS[owner][1],
                         f"Unapproved publisher or architecture for {name}")

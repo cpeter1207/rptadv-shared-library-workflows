@@ -224,6 +224,19 @@ class ReleaseIntake(unittest.TestCase):
             with self.assertRaises(ValueError):
                 owner(repository, f"librptadvsignaling/{TAG}")
 
+    def test_controller_component_tags_select_only_their_own_packages(self):
+        self.repository = "cpeter1207/rpt_advanced"
+        stage = self.module()
+        self.assertEqual(stage.component_owner(self.repository, TAG), self.repository)
+        self.tag = "librptadvschedule/v9.8.7"
+        own = self.add_package("librptadvschedule1", "arm64")
+        self.assertTrue(self.run_stage(self.release([own]), "arm64"))
+        sibling = self.add_package("librptadvtemplate1", "arm64")
+        with self.assertRaisesRegex(ValueError, "Unapproved component package"):
+            self.run_stage(self.release([sibling]), "arm64")
+        with self.assertRaises(ValueError):
+            stage.component_owner(self.repository, "unknown/v1.0.0")
+
     def test_scoped_release_stages_its_own_gateway_only(self):
         self.repository = "cpeter1207/rpt-advanced-network-services"
         self.tag = "phone/v9.8.7"
