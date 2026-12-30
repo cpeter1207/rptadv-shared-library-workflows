@@ -24,7 +24,16 @@ runs:
       run: |
         set -euo pipefail
         compiler_image="rpt-compiler-cache:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
-        docker build --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
+        if [[ "$BASE" == ghcr.io/* ]]; then
+          repository=${BASE%%@*}
+          repository=${repository%%:*}
+          digest=$(docker image inspect --format '{{range .RepoDigests}}{{println .}}{{end}}' "$BASE" |
+            awk -F@ -v repo="$repository" '$1 == repo { print; exit }')
+          [[ "$digest" =~ @sha256:[0-9a-f]{64}$ ]]
+          if [[ "$BASE" == *@* ]]; then [[ "${BASE##*@}" == "${digest##*@}" ]]; fi
+          BASE=$digest
+        fi
+        docker build --label "org.rptadvanced.compiler-cache.base=$BASE" --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
         echo "image=$compiler_image" >> "$GITHUB_OUTPUT"
         echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
     - shell: bash
