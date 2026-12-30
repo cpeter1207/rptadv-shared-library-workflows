@@ -98,7 +98,7 @@ jobs:
         if: ${{ !inputs.reuse_packages }}
         with:
           repository: cpeter1207/rptadv-shared-library-workflows
-          ref: ${{ inputs.native_media && 'a0d5508958ecfcf2e2003d71d35000a77d1a465b' || 'main' }}
+          ref: ${{ inputs.native_media && '13a46e286d3a014c9473d9292d33155f156fdbe7' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned release image
