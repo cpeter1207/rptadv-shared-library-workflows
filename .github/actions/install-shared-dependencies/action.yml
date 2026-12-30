@@ -165,6 +165,16 @@ runs:
           provider_floor() {
             sed -n "s/^[[:space:]]*$1 (>= \\([^)]*\\)).*/\\1/p" <<< "$build_depends"
           }
+          hardware_pair() {
+            local repository=$1 stem=$2 major=$3 header=$4
+            local floor
+            floor=$(provider_floor "$stem-dev")
+            if [[ -n "$floor" ]] && ! jq -e --arg repo "$repository" 'any(.[]; .repository == $repo)' "$GITHUB_WORKSPACE/$MANIFEST_PATH" >/dev/null; then
+              provider_pair "$stem$major" "$stem-dev" "$floor" "${header}.so.$major" "${header#lib}/${header#lib}.h"
+            fi
+          }
+          hardware_pair rptadv-gpio-adapter librptadv-gpio-adapter 1 librptadv_gpio_adapter
+          hardware_pair rptadv-portaudio-alsa-adapter librptadv-portaudio-alsa-adapter 2 librptadv_portaudio_alsa_adapter
           iax_floor=$(provider_floor librptadv-iax2-client-dev)
           if [[ -n "$iax_floor" ]] && ! jq -e 'any(.[]; .repository == "librptadviax2")' "$GITHUB_WORKSPACE/$MANIFEST_PATH" >/dev/null; then
             provider_pair librptadv-iax2-client2 librptadv-iax2-client-dev "$iax_floor" \
@@ -608,6 +618,9 @@ runs:
         done
         download() {
           repository=$1 tag=$2 package=$3
+          if [[ $repository == rptadv-gpio-adapter ]] && compgen -G "$directory/${package}_*_$architecture.deb" >/dev/null; then
+            return
+          fi
           if [[ $repository == librptadviax2 ]] && compgen -G "$directory/librptadv-iax2-client2_*_$architecture.deb" >/dev/null; then
             return
           fi
