@@ -1,6 +1,11 @@
 name: Promote qualified component
 on:
   workflow_call:
+    inputs:
+      tag:
+        description: Existing component tag to promote using the reviewed main-branch publisher
+        type: string
+        default: ''
 permissions:
   actions: read
   contents: write
@@ -8,26 +13,41 @@ permissions:
 jobs:
   promote:
     runs-on: ubuntu-24.04
+    env:
+      COMPONENT_TAG: ${{ inputs.tag || github.ref_name }}
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@51fd514156d85c7a0f04aaecba42f56f0bfe1d5e
+      - name: Select verified source and trusted publishing recipe
+        run: |
+          [[ $COMPONENT_TAG =~ ^[a-z][a-z-]*/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          if [[ $GITHUB_REF_TYPE != tag ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            test "$GITHUB_EVENT_NAME" = workflow_dispatch
+          else
+            test "$GITHUB_REF_NAME" = "$COMPONENT_TAG"
+          fi
+          cp tools/component-release.sh "$RUNNER_TEMP/stage-component.sh"
+          git checkout --detach "refs/tags/$COMPONENT_TAG"
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@858edd4fb8e77667c6dae8217b41cc042dbd6ae2
+        with:
+          tag: ${{ env.COMPONENT_TAG }}
       - name: Verify and stage selected package assets
         run: |
           for arch in amd64 arm64; do (cd "$arch" && sha256sum --strict -c SHA256SUMS); done
-          bash tools/component-release.sh
+          GITHUB_REF_NAME=$COMPONENT_TAG bash "$RUNNER_TEMP/stage-component.sh"
       - uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}
-          tag: ${{ github.ref_name }}
+          tag: ${{ env.COMPONENT_TAG }}
       - name: Publish the qualified assets
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           (cd release && sha256sum -- *.deb *.tar.gz release-manifest.json > SHA256SUMS)
           flags=()
-          if [[ $GITHUB_REF_NAME == */v*-* ]]; then flags+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "$GITHUB_REF_NAME" --notes "$GITHUB_REF_NAME" release/*
+          if [[ $COMPONENT_TAG == */v*-* ]]; then flags+=(--prerelease); fi
+          gh release create "$COMPONENT_TAG" --verify-tag "${flags[@]}" --title "$COMPONENT_TAG" --notes "$COMPONENT_TAG" release/*
