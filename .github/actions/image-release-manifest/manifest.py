@@ -20,9 +20,22 @@ def digest(path):
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
+def valid_tag(repository, tag):
+    groups = {
+        "cpeter1207/rpt-advanced-language-packs": (
+            "af ca da de en-us es fr hr id it ja ms nb nl nn pt-br pt-pt sv zh-hans zh-hant".split()
+        ),
+        "cpeter1207/rpt-advanced-network-services": ("asl", "echolink", "phone", "webrtc"),
+    }
+    if repository in groups:
+        component, _, version = tag.partition("/")
+        return component in groups[repository] and TAG.fullmatch(version)
+    return TAG.fullmatch(tag)
+
+
 def describe(directory, repository, tag, source_archive=None):
     """Read package metadata, preserving Debian version epoch and prerelease."""
-    if not REPOSITORY.fullmatch(repository) or not TAG.fullmatch(tag):
+    if not REPOSITORY.fullmatch(repository) or not valid_tag(repository, tag):
         raise ValueError("invalid release identity")
     if source_archive is None:
         sources = sorted(directory.glob("*.tar.gz")) + sorted(directory.glob("*.tar.xz"))
