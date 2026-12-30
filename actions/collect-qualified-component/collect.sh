@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-[[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME =~ ^([a-z][a-z-]*)/v[0-9] ]]
+[[ $GITHUB_REF_TYPE == tag && $GITHUB_REF_NAME =~ ^([a-z][a-z0-9-]*)/v[0-9] ]]
 component=${BASH_REMATCH[1]}
 commit=$(git rev-parse HEAD)
 test "$(git rev-parse "$GITHUB_REF_NAME^{commit}")" = "$commit"

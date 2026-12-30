@@ -22,7 +22,7 @@ jobs:
           persist-credentials: false
       - name: Select verified source and trusted publishing recipe
         run: |
-          [[ $COMPONENT_TAG =~ ^[a-z][a-z-]*/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          [[ $COMPONENT_TAG =~ ^[a-z][a-z0-9-]*/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
           if [[ $GITHUB_REF_TYPE != tag ]]; then
             test "$GITHUB_REF" = refs/heads/main
             test "$GITHUB_EVENT_NAME" = workflow_dispatch
@@ -31,7 +31,7 @@ jobs:
           fi
           cp tools/component-release.sh "$RUNNER_TEMP/stage-component.sh"
           git checkout --detach "refs/tags/$COMPONENT_TAG"
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@858edd4fb8e77667c6dae8217b41cc042dbd6ae2
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@25dd4951cf001fc4c72377de43237194ae27521f
         with:
           tag: ${{ env.COMPONENT_TAG }}
       - name: Verify and stage selected package assets
