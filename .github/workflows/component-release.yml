@@ -41,7 +41,7 @@ jobs:
           fi
           cp "${{ inputs.standard-debian && 'component-tools/tools/standard-component-release.sh' || 'tools/component-release.sh' }}" "$RUNNER_TEMP/stage-component.sh"
           git checkout --detach "refs/tags/$COMPONENT_TAG"
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@25dd4951cf001fc4c72377de43237194ae27521f
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@4fcfc25559f2c16c90f6f77cb651c14736882e8e
         with:
           tag: ${{ env.COMPONENT_TAG }}
       - name: Verify and stage selected package assets
