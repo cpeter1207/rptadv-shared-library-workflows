@@ -2,6 +2,10 @@ name: Shared library quality
 on:
   workflow_call:
     inputs:
+      retain_packages:
+        description: Preserve the native packages and matching source for release.
+        type: boolean
+        default: false
       native_media:
         type: boolean
         description: Use the source-owned paired media environment on native runners.
@@ -43,6 +47,19 @@ jobs:
       - name: Build source-owned Debian 13 quality image
         if: inputs.quality_image == '' && !inputs.native_media
         run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
+      - name: Load the configured quality image for caching
+        if: inputs.quality_image != '' && !inputs.native_media && hashFiles('production/**/Cargo.toml') != ''
+        env:
+          IMAGE: ${{ inputs.quality_image }}
+        run: docker pull "$IMAGE"
+      - name: Restore native compiler outputs
+        if: ${{ !inputs.native_media && hashFiles('production/**/Cargo.toml') != '' }}
+        id: compiler
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@main
+        with:
+          checkout: production
+          image: ${{ inputs.quality_image || 'shared-quality:local' }}
+          component: production
       - name: Prepare signed media providers and both locked Cargo workspaces
         if: inputs.native_media
         env:
@@ -53,14 +70,19 @@ jobs:
       - name: Check formatting, lint, analysis, and pull-request documentation once
         env:
           FULL: ${{ inputs.full }}
-          QUALITY_IMAGE: ${{ inputs.quality_image || 'shared-quality:local' }}
-          RPTADV_CONTAINER_PULL: ${{ inputs.quality_image == '' && '0' || '1' }}
+          QUALITY_IMAGE: ${{ steps.compiler.outputs.image || inputs.quality_image || 'shared-quality:local' }}
+          RPTADV_CONTAINER_PULL: ${{ (steps.compiler.outputs.image != '' || inputs.quality_image == '') && '0' || '1' }}
         run: |
           if test "$FULL" = true; then
             sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" make -j3 quality
           else
             sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" make -j2 lint static-analysis
           fi
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/finish-compiler-cache@main
+        if: steps.compiler.outputs.image != ''
+        with:
+          checkout: production
+          image: ${{ steps.compiler.outputs.image }}
   platforms:
     if: inputs.full
     needs: independent
@@ -89,6 +111,19 @@ jobs:
       - name: Build source-owned native quality image
         if: inputs.quality_image == '' && !inputs.native_media
         run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
+      - name: Load the configured quality image for caching
+        if: inputs.quality_image != '' && !inputs.native_media && hashFiles('production/**/Cargo.toml') != ''
+        env:
+          IMAGE: ${{ inputs.quality_image }}
+        run: docker pull "$IMAGE"
+      - name: Restore native compiler outputs
+        if: ${{ !inputs.native_media && hashFiles('production/**/Cargo.toml') != '' }}
+        id: compiler
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@main
+        with:
+          checkout: production
+          image: ${{ inputs.quality_image || 'shared-quality:local' }}
+          component: production
       - name: Prepare signed media providers and both locked Cargo workspaces
         if: inputs.native_media
         env:
@@ -192,8 +227,8 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
           NATIVE_MEDIA: ${{ inputs.native_media }}
-          QUALITY_IMAGE: ${{ inputs.quality_image || 'shared-quality:local' }}
-          RPTADV_CONTAINER_PULL: ${{ inputs.quality_image == '' && '0' || '1' }}
+          QUALITY_IMAGE: ${{ steps.compiler.outputs.image || inputs.quality_image || 'shared-quality:local' }}
+          RPTADV_CONTAINER_PULL: ${{ (steps.compiler.outputs.image != '' || inputs.quality_image == '') && '0' || '1' }}
           RPTADV_CONTAINER_DOCKER_SOCKET: ${{ inputs.native_docker_socket && '1' || '0' }}
         run: |
           sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" sh -ec '
@@ -212,8 +247,8 @@ jobs:
       - name: Require full production line and branch coverage
         if: matrix.arch == 'amd64' && !inputs.native_media
         env:
-          QUALITY_IMAGE: ${{ inputs.quality_image || 'shared-quality:local' }}
-          RPTADV_CONTAINER_PULL: ${{ inputs.quality_image == '' && '0' || '1' }}
+          QUALITY_IMAGE: ${{ steps.compiler.outputs.image || inputs.quality_image || 'shared-quality:local' }}
+          RPTADV_CONTAINER_PULL: ${{ (steps.compiler.outputs.image != '' || inputs.quality_image == '') && '0' || '1' }}
         run: sh workflow-tools/tools/run-in-quality-container.sh "$QUALITY_IMAGE" "$GITHUB_WORKSPACE/production" make coverage
       - name: Upload coverage evidence
         if: always() && matrix.arch == 'amd64' && (!inputs.native_media || success())
@@ -222,6 +257,18 @@ jobs:
           name: coverage-debian13-amd64
           path: production/build/coverage
           if-no-files-found: warn
+      - name: Retain the qualified native release
+        if: inputs.retain_packages
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-debian-build@main
+        with:
+          checkout: production
+          packages: production/build/debian-source
+          architecture: ${{ matrix.arch }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/finish-compiler-cache@main
+        if: steps.compiler.outputs.image != ''
+        with:
+          checkout: production
+          image: ${{ steps.compiler.outputs.image }}
   required:
     name: Required quality gate
     if: always() && inputs.full

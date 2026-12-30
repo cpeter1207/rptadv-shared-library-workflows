@@ -1,0 +1,25 @@
+name: Prepare compiler cache for upload
+description: Let the Actions runner archive entries produced by the build container.
+inputs:
+  checkout:
+    required: true
+    description: Checkout used by the compiler cache action
+  image:
+    required: true
+    description: Local compiler image
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        CHECKOUT: ${{ inputs.checkout }}
+        IMAGE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        root=$(realpath -e "$CHECKOUT")
+        cache="$root/target/.sccache"
+        test "$(realpath -e "$cache")" = "$cache"
+        docker run --rm --network none --read-only --user 0:0 \
+          --mount "type=bind,source=$cache,target=/cache" --entrypoint chown \
+          "$IMAGE" -hR "$(id -u):$(id -g)" /cache
+        tar -cf /dev/null -C "$cache" .

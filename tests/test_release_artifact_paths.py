@@ -18,7 +18,7 @@ class ReleaseArtifactPaths(unittest.TestCase):
             "      - name: Build release packages and source archive\n", 1
         )[1]
         script = textwrap.dedent(
-            step.split("        run: |\n", 1)[1].split("      - uses:", 1)[0]
+            step.split("        run: |\n", 1)[1].split("\n      - ", 1)[0]
         )
         for target in ("debian-package-check", "release-packages"):
             for status in (0, 37):

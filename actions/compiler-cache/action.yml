@@ -1,0 +1,40 @@
+name: Cache native Rust compiler outputs
+description: Add a content-addressed compiler cache to the native Debian build container.
+inputs:
+  image:
+    description: Existing local Debian quality image
+    required: true
+  checkout:
+    description: Host checkout mounted at /workspace in the build container
+    required: true
+  component:
+    description: Package or service within the repository
+    required: true
+outputs:
+  image:
+    description: Local image with compiler caching enabled
+    value: ${{ steps.image.outputs.image }}
+runs:
+  using: composite
+  steps:
+    - id: image
+      shell: bash
+      env:
+        BASE: ${{ inputs.image }}
+      run: |
+        set -euo pipefail
+        compiler_image="rpt-compiler-cache:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+        docker build --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
+        echo "image=$compiler_image" >> "$GITHUB_OUTPUT"
+        echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
+    - shell: bash
+      env:
+        CHECKOUT: ${{ inputs.checkout }}
+      run: mkdir -p "$CHECKOUT/target/.sccache"
+    - uses: actions/cache@v4
+      with:
+        path: ${{ inputs.checkout }}/target/.sccache
+        key: sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ github.sha }}-${{ github.run_attempt }}
+        restore-keys: |
+          sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-
+          sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-

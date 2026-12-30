@@ -67,3 +67,34 @@ jobs:
             arm64) machine=AArch64 ;;
           esac
           readelf -h "$1" | grep -F "$machine"
+
+  cache-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker pull ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+      - uses: ./actions/compiler-cache
+        id: compiler
+        with:
+          checkout: .
+          image: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+          component: shared-workflow-smoke
+      - name: Require a compiler hit in a fresh build container
+        env:
+          IMAGE: ${{ steps.compiler.outputs.image }}
+        run: |
+          mkdir -p cache-smoke/src
+          printf '[package]\nname="cache-probe"\nversion="0.1.0"\nedition="2021"\n' > cache-smoke/Cargo.toml
+          echo 'pub fn double(x: u32) -> u32 { x * 2 }' > cache-smoke/src/lib.rs
+          for pass in first second; do
+            docker run --rm -v "$PWD:/workspace" -w /workspace "$IMAGE" bash -ec '
+              CARGO_TARGET_DIR=/tmp/build cargo build --release --offline --manifest-path cache-smoke/Cargo.toml
+              if [[ $1 == second ]]; then
+                sccache --show-stats --stats-format json | jq -e ".stats.cache_hits.counts | add > 0"
+              fi
+            ' sh "$pass"
+          done
+      - uses: ./actions/finish-compiler-cache
+        with:
+          checkout: .
+          image: ${{ steps.compiler.outputs.image }}

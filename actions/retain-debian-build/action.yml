@@ -1,0 +1,40 @@
+name: Retain a verified Debian build
+description: Preserve the gated packages for one source tree and native architecture.
+inputs:
+  checkout:
+    description: Tested Git checkout
+    required: true
+  packages:
+    description: Directory containing the tested Debian binaries
+    required: true
+  architecture:
+    description: Native Debian architecture
+    required: true
+  source-directory:
+    default: ""
+    description: Directory containing the corresponding source archive, default checkout/build
+  source-policy:
+    default: required
+    description: Optional permits an external source provider on controller builds
+outputs:
+  name:
+    description: Artifact name including the tested source tree and architecture
+    value: ${{ steps.stage.outputs.name }}
+runs:
+  using: composite
+  steps:
+    - id: stage
+      shell: bash
+      env:
+        CHECKOUT: ${{ inputs.checkout }}
+        SOURCE_DIRECTORY: ${{ inputs.source-directory }}
+        SOURCE_POLICY: ${{ inputs.source-policy }}
+        PACKAGES: ${{ inputs.packages }}
+        ARCH: ${{ inputs.architecture }}
+      run: bash "$GITHUB_ACTION_PATH/stage.sh"
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.stage.outputs.name }}
+        path: ${{ steps.stage.outputs.path }}
+        if-no-files-found: error
+        compression-level: 0

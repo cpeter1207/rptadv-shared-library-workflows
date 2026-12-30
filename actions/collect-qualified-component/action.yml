@@ -1,0 +1,9 @@
+name: Collect the qualified component packages
+description: Download both native artifacts for a scoped tag from the successful merged pull request.
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+      run: bash "$GITHUB_ACTION_PATH/collect.sh"
