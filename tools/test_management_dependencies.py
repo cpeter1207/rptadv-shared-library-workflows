@@ -262,6 +262,7 @@ gh() {
         extra = {
             "librptadvmedia-dev": "usr/include/rptadvmedia/rptadvmedia.h",
             "librptadv-sip-adapter2": f"{lib}/librptadv_sip_adapter.so.2",
+            "librptadv-sip-adapter-dev": "usr/include/rptadv-sip-adapter/rptadv_sip_adapter.h",
             "libsofia-sip-ua0": "usr/lib/libsofia-sip-ua.so.0",
         }
         for role in ("file", "speech"):
@@ -294,7 +295,7 @@ gh() {
     def test_managed_reviews_require_separate_signed_worker_and_gateway_sets(self):
         result = self.download(control=self.managed_inputs(), api_fixture=True, jitter=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 5)):
+        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 6)):
             directory = self.output / group
             self.assertEqual(len(list(directory.glob("*.deb"))), count)
             manifest = (directory / "SHA256SUMS").read_text().splitlines()
