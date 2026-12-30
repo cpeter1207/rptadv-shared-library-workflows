@@ -18,7 +18,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@f7ca8870d69ed874dd3e208042ca3434a4d5c332
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - name: Install the shared quality baseline's Ruff version

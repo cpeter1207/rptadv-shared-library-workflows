@@ -42,7 +42,7 @@ jobs:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         if: inputs.source-directory != '.'
         with:
           checkout: production
@@ -111,7 +111,7 @@ jobs:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         if: inputs.source-directory != '.'
         with:
           checkout: production

@@ -398,8 +398,22 @@ def api(path):
 
 def resolve_cohort():
     cohort = {}
-    grouped_owners = {owner for units in GROUPS.values() for owner in units.values()}
-    for approved in sorted(PUBLISHERS - grouped_owners):
+    grouped_owners = {owner for group, units in GROUPS.items() if group in PUBLISHERS for owner in units.values()}
+    controller = "cpeter1207/rpt_advanced"
+    hardware = "cpeter1207/rpt-advanced-hardware"
+    predecessors = {}
+    if controller in PUBLISHERS:
+        for unit, owner in GROUPS[controller].items():
+            # Both API libraries already ship from the previous API group.
+            if unit in {"librptadvstatus", "librptadvcontrollerapi"}:
+                owner = "cpeter1207/rpt-advanced-api"
+            predecessors.setdefault(owner, set()).add(f"{controller}/{unit}")
+    if hardware in PUBLISHERS:
+        for unit in ("librptadvradio", "librptadvremote"):
+            predecessors[f"cpeter1207/{unit}"] = {f"{hardware}/{unit}"}
+    for approved in [*sorted(PUBLISHERS - grouped_owners), *sorted(PUBLISHERS & predecessors.keys())]:
+        if approved in predecessors and predecessors[approved] <= cohort.keys():
+            continue
         rows = api(f"repos/{approved}/releases?per_page=30")
         if approved in GROUPS:
             page = 1
@@ -416,6 +430,11 @@ def resolve_cohort():
         for release in sorted(eligible, key=lambda row: row["published_at"], reverse=True):
             tag = release["tag_name"]
             owner = component_owner(approved, tag)
+            if approved in predecessors:
+                target = next((unit for unit, original in GROUPS[controller].items() if original == owner), None)
+                successor = f"{controller}/{target}" if target else f"{hardware}/{owner.split('/')[-1]}"
+                if successor in cohort:
+                    continue
             key = f"{approved}/{tag.split('/')[0]}" if owner != approved else approved
             if key in cohort:
                 continue
