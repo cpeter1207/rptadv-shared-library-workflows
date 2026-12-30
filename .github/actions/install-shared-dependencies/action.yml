@@ -527,6 +527,11 @@ runs:
           [[ "$version" =~ ^0\.1\.0~alpha([0-9]+)(-1\.deb13)?$ ]]
           tag="v0.1.0-alpha${BASH_REMATCH[1]}"
           [[ $(gh api "repos/cpeter1207/$repository/commits/$tag" --jq .sha) == "$pin" ]]
+          case "$repository" in
+            librptadvctcss|librptadvdcs|librptadvdtmf|librptadvsquelch|rptadv-samplerate-adapter)
+              tag="$repository%2F$tag"
+              repository=rpt-advanced-DSP ;;
+          esac
           metadata=$(gh api "repos/cpeter1207/$repository/releases/tags/$tag")
           jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false' <<< "$metadata" >/dev/null
           while IFS= read -r package; do
@@ -611,8 +616,8 @@ runs:
         }
         download rate_adjusting_pcm_ring v3.0.0-alpha2 librate-adjusting-pcm-ring3
         download rate_adjusting_pcm_ring v3.0.0-alpha2 librate-adjusting-pcm-ring3-dev
-        download rptadv-samplerate-adapter v0.2.0-alpha1 librptadv-samplerate-adapter2
-        download rptadv-samplerate-adapter v0.2.0-alpha1 librptadv-samplerate-adapter-dev
+        download rptadv-samplerate-adapter v0.2.0-alpha.4 librptadv-samplerate-adapter2
+        download rptadv-samplerate-adapter v0.2.0-alpha.4 librptadv-samplerate-adapter-dev
         download librptadviax2 v0.1.0-alpha5 librptadv-iax2-client1
         download librptadviax2 v0.1.0-alpha5 librptadv-iax2-client-dev
         download librptadvradio v0.1.0-alpha.10 librptadvradio5
