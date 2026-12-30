@@ -67,3 +67,29 @@ jobs:
             arm64) machine=AArch64 ;;
           esac
           readelf -h "$1" | grep -F "$machine"
+
+  cache-smoke:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker pull ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+      - uses: ./actions/compiler-cache
+        id: compiler
+        with:
+          checkout: .
+          image: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+          component: shared-workflow-smoke
+      - name: Require a compiler hit in a fresh build container
+        env:
+          IMAGE: ${{ steps.compiler.outputs.image }}
+        run: |
+          mkdir -p cache-smoke
+          echo 'pub fn double(x: u32) -> u32 { x * 2 }' > cache-smoke/probe.rs
+          for pass in first second; do
+            docker run --rm -v "$PWD:/workspace" -w /workspace "$IMAGE" bash -ec '
+              sccache rustc --crate-name cache_probe --crate-type rlib --emit=link cache-smoke/probe.rs -o /tmp/probe.rlib
+              if [[ $1 == second ]]; then
+                sccache --show-stats --stats-format json | jq -e ".stats.cache_hits.counts | add > 0"
+              fi
+            ' sh "$pass"
+          done
