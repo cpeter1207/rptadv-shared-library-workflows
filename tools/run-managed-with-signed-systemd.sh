@@ -43,7 +43,7 @@ dpkg -i "${resolver[0]}"
 # Align stale development package pins in the disposable sibling, without
 # changing the original controller's mandatory 34-archive transaction.
 echo MANAGED_STAGE_SDK_COMPAT
-compat=(/fixture/managed-sdk-compat/*-dev_*.deb)
+compat=(/fixture/managed-sdk-compat/{librptadv-codec-dev,librptadv-iax2-client-dev}_*.deb)
 product=(/fixture/managed-sdk-compat/librptadv-product3_*.deb)
 archives=(/fixture/managed-signed/*.deb /fixture/managed-media/*.deb)
 [[ ${#compat[@]} == 2 && ${#product[@]} == 1 && ${#archives[@]} == 34 ]]
@@ -54,7 +54,12 @@ if [[ $installed_product == "installed "* && $installed_product != "installed $p
 fi
 codec=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-codec-dev_*.deb Version)
 iax=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-iax2-client-dev_*.deb Version)
-if [[ ${#compat[@]} == 3 || $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-codec-dev 2>/dev/null || :) != "ii  $codec" ||
+pcm_sdk=(/fixture/managed-sdk-compat/librptadv-gateway-pcm-dev_*.deb)
+installed_pcm_sdk=$(dpkg-query -W -f='${db:Status-Status} ${Version}' librptadv-gateway-pcm-dev 2>/dev/null || :)
+if [[ $installed_pcm_sdk == "installed "* && $installed_pcm_sdk != "installed $(dpkg-deb -f "${pcm_sdk[0]}" Version)" ]]; then
+    compat+=("${pcm_sdk[0]}")
+fi
+if [[ ${#compat[@]} -gt 2 || $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-codec-dev 2>/dev/null || :) != "ii  $codec" ||
       $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-iax2-client-dev 2>/dev/null || :) != "ii  $iax" ]]; then
     dpkg -i "${archives[@]}" "${compat[@]}"
     [[ -z $(dpkg --audit) ]]

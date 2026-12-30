@@ -425,7 +425,10 @@ runs:
             (
                 cd "$temporary/managed-sdk-compat"
                 signed_download librptadv-codec-dev librptadv-iax2-client-dev librptadv-product3 librptadv-resolver-adapter1
-                seal 4
+                signed_download librptadv-gateway-pcm-dev
+                seal 5
+                pcm=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-gateway-pcm1_*.deb Version)
+                verify_native librptadv-gateway-pcm-dev eq "$pcm" usr/include/rptadv_gateway_pcm_v1.h
                 verify_native librptadv-resolver-adapter1 ge 0.1.0~alpha37-1 "usr/lib/$multiarch/rpt_advanced/librptadv_resolver_adapter.so.1"
                 jitter=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-jitter-adapter1_*.deb Version)
                 verify_native librptadv-product3 eq "$jitter" "usr/lib/$multiarch/rpt_advanced/librptadv_product.so.3"
