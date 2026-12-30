@@ -15,6 +15,8 @@ from urllib.parse import quote
 # Each new publisher owns only its named Debian packages. Enforce the reverse
 # mapping as well, including architecture-specific assets outside the image manifest.
 COMPONENTS = {
+    "cpeter1207/librptadvecholink": ({"librptadvecholink1", "librptadvecholink-dev"}, {"amd64", "arm64"}),
+    "cpeter1207/librptadviax2": ({"librptadv-iax2-client2", "librptadv-iax2-client-dev"}, {"amd64", "arm64"}),
     "cpeter1207/rpt-advanced-resolver-adapter": (
         {"librptadv-system-resolver1", "librptadv-system-resolver-dev", "librptadv-system-resolver1-dbgsym"},
         {"amd64", "arm64"},
@@ -135,7 +137,9 @@ GROUPS = {
     "cpeter1207/rpt-advanced-network-services": {
         name: f"cpeter1207/rpt-advanced-{name}-gateway"
         for name in ("asl", "echolink", "phone", "webrtc")
-    },
+    } | {name: f"cpeter1207/{name}" for name in (
+        "librptadvecholink", "librptadviax2", "rpt-advanced-resolver-adapter", "rptadv-sip-adapter",
+    )},
 }
 PUBLISHERS = PUBLISHERS | GROUPS.keys()
 MANIFEST = "release-manifest.json"

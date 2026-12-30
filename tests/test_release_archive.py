@@ -231,6 +231,8 @@ class ReleaseIntake(unittest.TestCase):
         networks = "cpeter1207/rpt-advanced-network-services"
         self.assertEqual(stage.component_owner(packs, "fr/v1.0.1"), "cpeter1207/rpt-advanced-lang-fr")
         self.assertEqual(stage.component_owner(networks, "asl/v1.0.0"), "cpeter1207/rpt-advanced-asl-gateway")
+        for unit in ("librptadvecholink", "librptadviax2", "rpt-advanced-resolver-adapter", "rptadv-sip-adapter"):
+            self.assertEqual(stage.component_owner(networks, f"{unit}/v1.0.0"), f"cpeter1207/{unit}")
         for repo, tag in ((packs, "asl/v1.0.0"), (networks, "fr/v1.0.0"), (packs, "v1.0.0"),
                           (packs, "fr/bad/v1.0.1"), (REPO, "fr/v1.0.0")):
             with self.subTest(repo=repo, tag=tag), self.assertRaises(ValueError):
