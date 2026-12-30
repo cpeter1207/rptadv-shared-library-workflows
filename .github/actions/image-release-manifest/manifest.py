@@ -25,6 +25,10 @@ def valid_tag(repository, tag):
         "cpeter1207/rpt-advanced-language-packs": (
             "af ca da de en-us es fr hr id it ja ms nb nl nn pt-br pt-pt sv zh-hans zh-hant".split()
         ),
+        "cpeter1207/rpt-advanced-DSP": (
+            "librptadvctcss librptadvdcs librptadvdtmf librptadvsquelch "
+            "rptadv-ffmpeg-adapter rptadv-samplerate-adapter rptadv-rnnoise-adapter".split()
+        ),
         "cpeter1207/rpt-advanced-network-services": ("asl", "echolink", "phone", "webrtc"),
     }
     if repository in groups:
