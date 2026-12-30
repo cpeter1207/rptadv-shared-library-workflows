@@ -1,0 +1,22 @@
+name: Find the qualified pull request run
+description: Verify the tagged main revision and locate its successful pull request quality run.
+inputs:
+  tag:
+    required: true
+    description: Existing release tag
+outputs:
+  run-id:
+    description: Qualified run ID
+    value: ${{ steps.resolve.outputs.run-id }}
+  head:
+    description: Qualified PR head commit
+    value: ${{ steps.resolve.outputs.head }}
+runs:
+  using: composite
+  steps:
+    - id: resolve
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        TAG: ${{ inputs.tag }}
+      run: bash "$GITHUB_ACTION_PATH/resolve.sh"
