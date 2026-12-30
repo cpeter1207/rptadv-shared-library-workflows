@@ -356,8 +356,8 @@ def api(path):
 
 def resolve_cohort():
     cohort = {}
-    retired_locales = set(GROUPS["cpeter1207/rpt-advanced-language-packs"].values())
-    for approved in sorted(PUBLISHERS - retired_locales):
+    grouped_owners = {owner for units in GROUPS.values() for owner in units.values()}
+    for approved in sorted(PUBLISHERS - grouped_owners):
         rows = api(f"repos/{approved}/releases?per_page=30")
         if approved in GROUPS:
             page = 1

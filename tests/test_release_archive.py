@@ -785,14 +785,15 @@ class ReleaseIntake(unittest.TestCase):
 
     def test_resolver_accepts_approved_publishers_yet_to_release(self):
         stage = self.module()
+        self.repository = "cpeter1207/librptadvtemplate"
         release = self.release([self.add_package("standalone-new-dependency", "arm64")])
         other = "cpeter1207/approved-unreleased"
-        with patch.object(stage, "PUBLISHERS", {REPO, other}), patch.object(
-            stage, "api", side_effect=lambda path: [release] if path.startswith(f"repos/{REPO}/") else []
+        with patch.object(stage, "PUBLISHERS", {self.repository, other}), patch.object(
+            stage, "api", side_effect=lambda path: [release] if path.startswith(f"repos/{self.repository}/") else []
         ):
             cohort = stage.resolve_cohort()
         digest = next(asset["digest"] for asset in release["assets"] if asset["name"] == "release-manifest.json")
-        self.assertEqual(cohort, {REPO: {"tag": TAG, "manifest_digest": digest}})
+        self.assertEqual(cohort, {self.repository: {"tag": TAG, "manifest_digest": digest}})
 
 
     def test_sweep_keeps_each_component_even_when_its_last_release_is_on_an_older_page(self):
