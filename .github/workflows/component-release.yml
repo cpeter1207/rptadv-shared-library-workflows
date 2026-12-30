@@ -1,0 +1,33 @@
+name: Promote qualified component
+on:
+  workflow_call:
+permissions:
+  actions: read
+  contents: write
+  pull-requests: read
+jobs:
+  promote:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@51fd514156d85c7a0f04aaecba42f56f0bfe1d5e
+      - name: Verify and stage selected package assets
+        run: |
+          for arch in amd64 arm64; do (cd "$arch" && sha256sum --strict -c SHA256SUMS); done
+          bash tools/component-release.sh
+      - uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        with:
+          asset-directory: release
+          repository: ${{ github.repository }}
+          tag: ${{ github.ref_name }}
+      - name: Publish the qualified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum -- *.deb *.tar.gz release-manifest.json > SHA256SUMS)
+          flags=()
+          if [[ $GITHUB_REF_NAME == */v*-* ]]; then flags+=(--prerelease); fi
+          gh release create "$GITHUB_REF_NAME" --verify-tag "${flags[@]}" --title "$GITHUB_REF_NAME" --notes "$GITHUB_REF_NAME" release/*
