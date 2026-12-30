@@ -1,0 +1,198 @@
+name: Verified source release
+on:
+  workflow_call:
+    secrets:
+      APT_INDEX_DISPATCH_TOKEN:
+        required: false
+      IMAGE_BUILD_DISPATCH_TOKEN:
+        required: false
+    inputs:
+      code_ref:
+        description: Immutable tagged production revision to release.
+        type: string
+        required: true
+      tag:
+        description: Release tag associated with the immutable production revision.
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: write
+  checks: read
+  pull-requests: read
+  packages: write
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  validate:
+    outputs:
+      run: ${{ steps.verified.outputs.run }}
+      tree: ${{ steps.verified.outputs.tree }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: main
+          fetch-depth: 0
+      - id: verified
+        name: Require a version tag
+        env:
+          CODE_REF: ${{ inputs.code_ref }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPOSITORY: cpeter1207/rpt_advanced
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          code_commit="$(git rev-parse "$CODE_REF^{commit}")"
+          test "$code_commit" = "$(git rev-parse "$TAG^{commit}")"
+          git merge-base --is-ancestor "$code_commit" origin/main
+          code_tree="$(gh api "repos/$REPOSITORY/git/commits/$code_commit" --jq .tree.sha)"
+          pull=""
+          while IFS= read -r candidate; do
+            head_commit="$(jq -r .head.sha <<<"$candidate")"
+            head_tree="$(gh api "repos/$REPOSITORY/git/commits/$head_commit" --jq .tree.sha)"
+            if test "$code_tree" = "$head_tree"; then
+              pull="$candidate"
+              break
+            fi
+          done < <(gh api "repos/$REPOSITORY/commits/$code_commit/pulls" \
+            --jq '.[] | select(.merged_at != null and .base.ref == "main") | @json')
+          test -n "$pull"
+          head_commit="$(jq -r .head.sha <<<"$pull")"
+          gh api "repos/$REPOSITORY/commits/$head_commit/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name == "quality / Required quality gate" and .status == "completed" and .conclusion == "success")] | length > 0' \
+            | grep -qx true
+          run=$(gh api "repos/$REPOSITORY/commits/$head_commit/check-runs?per_page=100" --jq '
+            [.check_runs[] | select(.name == "quality / Required quality gate" and .conclusion == "success" and .app.slug == "github-actions")] |
+            sort_by(.completed_at) | last.details_url | capture("/actions/runs/(?<id>[0-9]+)/job/").id')
+          test "$(gh api "repos/$REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.conclusion] | join(" ")')" = "$head_commit pull_request success"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "tree=$code_tree" >> "$GITHUB_OUTPUT"
+  verified-images:
+    needs: validate
+    uses: ./.github/workflows/controller-test-images.yml
+    with:
+      code_ref: ${{ inputs.code_ref }}
+      quality_run: ${{ needs.validate.outputs.run }}
+      quality_tree: ${{ needs.validate.outputs.tree }}
+  packages:
+    outputs:
+      external-sip: ${{ steps.shared-dependencies.outputs.external-sip }}
+    needs: validate
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/restore-debian-build@main
+        with:
+          run-id: ${{ needs.validate.outputs.run }}
+          tree: ${{ needs.validate.outputs.tree }}
+          architecture: ${{ matrix.arch }}
+          source-policy: optional
+      - name: Recover the qualified Sofia package inventory
+        env:
+          ARCH: ${{ matrix.arch }}
+        id: shared-dependencies
+        run: |
+          mkdir release-packages sofia-packages
+          mv release/*.deb release-packages/
+          if compgen -G 'release-packages/libsofia-sip-ua0_*.deb' >/dev/null; then
+            if [[ $ARCH == amd64 ]]; then mv release/*.tar.gz sofia-packages/; fi
+            echo 'external-sip=false' >> "$GITHUB_OUTPUT"
+          else
+            test -z "$(ls -A release)"
+            echo 'external-sip=true' >> "$GITHUB_OUTPUT"
+          fi
+      - uses: actions/upload-artifact@v7
+        with:
+          name: debian13-${{ matrix.arch }}
+          path: release-packages/*.deb
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64' && steps.shared-dependencies.outputs.external-sip != 'true'
+        with:
+          name: upstream-sofia-source
+          path: sofia-packages/*.tar.gz
+          if-no-files-found: error
+  publish:
+    needs: [verified-images, packages]
+    runs-on: ubuntu-24.04
+    env:
+      INDEX_TOKEN: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: ${{ inputs.code_ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: debian13-*
+          path: build
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        if: needs.packages.outputs.external-sip != 'true'
+        with:
+          name: upstream-sofia-source
+          path: third-party
+      - name: Package the verified revision
+        env:
+          EXTERNAL_SIP: ${{ needs.packages.outputs.external-sip }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          extra=()
+          if [ "$EXTERNAL_SIP" != true ]; then extra+=(DIST_EXTRA_FILES=third-party); fi
+          make dist VERSION="${TAG#v}" "${extra[@]}"
+          cd build
+          # GitHub normalizes tildes in asset names; checksum the final names.
+          for package in ./*.deb; do
+            normalized="${package//\~/.}"
+            if test "$package" != "$normalized"; then mv "$package" "$normalized"; fi
+          done
+          sha256sum ./*.tar.gz ./*.deb > SHA256SUMS
+      - name: Prepare the SD image release manifest
+        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        id: image-manifest
+        with:
+          asset-directory: build
+          repository: cpeter1207/rpt_advanced
+          tag: ${{ inputs.tag }}
+      - name: Publish after artifact verification succeeds
+        id: published-release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: cpeter1207/rpt_advanced
+          TAG: ${{ inputs.tag }}
+        run: |
+          (cd build && sha256sum release-manifest.json >> SHA256SUMS)
+          options=()
+          if [[ "$TAG" == *-* ]]; then options+=(--prerelease); fi
+          gh release create "$TAG" --verify-tag --generate-notes \
+            "${options[@]}" build/*.tar.gz build/*.deb build/SHA256SUMS build/release-manifest.json
+      - name: Refresh the signed Debian package index
+        if: ${{ env.INDEX_TOKEN != '' }}
+        uses: cpeter1207/USBRadioPlus-Workflows/actions/dispatch-package-index@main
+        with:
+          package-repository: cpeter1207/rpt_advanced
+          package-tag: ${{ inputs.tag }}
+          token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+      - name: Report a missing package-index token
+        if: ${{ env.INDEX_TOKEN == '' }}
+        run: echo '::notice::APT_INDEX_DISPATCH_TOKEN was not supplied; release assets are published, but the signed package index was not refreshed.'
+      - name: Notify the SD image builder
+        if: ${{ !cancelled() && steps.published-release.outcome == 'success' }}
+        continue-on-error: true
+        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        with:
+          repository: cpeter1207/rpt_advanced
+          tag: ${{ inputs.tag }}
+          manifest-sha256: ${{ steps.image-manifest.outputs.manifest-sha256 }}
+          token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}

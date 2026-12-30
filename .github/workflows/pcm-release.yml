@@ -1,0 +1,307 @@
+name: Verified shared-library release
+
+on:
+  workflow_call:
+    inputs:
+      code_ref:
+        description: Immutable merged production revision to release.
+        type: string
+        required: true
+      tag:
+        description: Release tag.
+        type: string
+        required: true
+      samplerate_adapter_repository:
+        description: Repository that publishes the required samplerate-adapter Debian packages.
+        type: string
+        required: false
+        default: cpeter1207/rpt-advanced-DSP
+      samplerate_adapter_tag:
+        description: Immutable samplerate-adapter ABI 2 release used by the ABI 3 ring.
+        type: string
+        required: false
+        default: rptadv-samplerate-adapter/v0.2.0-alpha.4
+    secrets:
+      APT_INDEX_DISPATCH_TOKEN:
+        required: true
+      IMAGE_BUILD_DISPATCH_TOKEN:
+        required: false
+
+permissions:
+  checks: read
+  pull-requests: read
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  source-revision:
+    name: Verify merged Debian 13 source revision
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: main
+          fetch-depth: 0
+      - name: Require validated main revision, semantic tag, and matching Debian version
+        env:
+          CODE_REF: ${{ inputs.code_ref }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          code_commit="$(git rev-parse "$CODE_REF^{commit}")"
+          test "$code_commit" = "$(git rev-parse "$TAG^{commit}")"
+          git merge-base --is-ancestor "$code_commit" origin/main
+
+          metadata="$(gh api "repos/$GITHUB_REPOSITORY/commits/$code_commit/pulls")"
+          head="$(jq -er --arg commit "$code_commit" '
+            [.[] | select(.merged_at != null and .base.ref == "main" and
+              .merge_commit_sha == $commit)] |
+            if length == 1 then .[0].head.sha else error("source is not a merged main revision") end
+          ' <<< "$metadata")"
+          checks="$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/commits/$head/check-runs?per_page=100" |
+            jq -s '[.[].check_runs[]]')"
+          jq -e '
+            [.[] | select(.name | endswith("Required quality gate"))] | sort_by(.id) | last |
+            .status == "completed" and .conclusion == "success"
+          ' <<< "$checks"
+
+          release_version="${TAG#v}"
+          case "$release_version" in
+            *-*)
+              release_base="${release_version%%-*}"
+              release_prerelease="${release_version#*-}"
+              normalized_upstream="${release_base}~${release_prerelease//./}"
+              ;;
+            *) normalized_upstream="$release_version" ;;
+          esac
+
+          changelog="$(mktemp)"
+          trap 'rm -f "$changelog"' EXIT
+          git show "$code_commit:debian/changelog" > "$changelog"
+          debian_version="$(dpkg-parsechangelog -l"$changelog" -S Version)"
+          debian_without_epoch="${debian_version#*:}"
+          debian_upstream="${debian_without_epoch%-*}"
+          test "$normalized_upstream" = "$debian_upstream"
+
+  binaries:
+    needs: source-revision
+    name: Debian 13 ${{ matrix.arch }} artifacts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.code_ref }}
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring_workflows
+          ref: main
+          path: .workflow-support
+      - name: Verify native target architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+      - name: Start from a clean release workspace
+        run: make clean
+      - name: Download the released samplerate adapter packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          .workflow-support/scripts/fetch-samplerate-adapter-debs.sh
+          '${{ inputs.samplerate_adapter_repository }}'
+          '${{ inputs.samplerate_adapter_tag }}'
+          '${{ matrix.arch }}'
+          build/samplerate-adapter-debs
+      - name: Build the disposable Rust quality image
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-release-${{ matrix.arch }}
+        run: |
+          docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+          DOCKER_BUILDKIT=1 make SAMPLERATE_ADAPTER_DEB_DIR="$PWD/build/samplerate-adapter-debs" \
+            QUALITY_IMAGE="$QUALITY_IMAGE" quality-image
+          echo "QUALITY_IMAGE=$QUALITY_IMAGE" >> "$GITHUB_ENV"
+      - name: Build the ABI-major-3 shared object and Debian packages
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          RPTADV_CONTAINER_PULL=0 sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+            env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
+              RELEASE_TAG="$TAG" RELEASE_VERSION="${TAG#v}" bash -eu -o pipefail -c '
+              make PACKAGE_VERSION="$RELEASE_VERSION" all \
+                build/rate_adjusting_pcm_ring3.pc \
+                debian-package-check
+
+              abi3_library="librate_adjusting_pcm_ring3.so.3.$RELEASE_VERSION"
+              test -f "build/$abi3_library"
+
+              mkdir -p release/abi3
+              cp "build/$abi3_library" release/abi3/
+              ln -s "$abi3_library" release/abi3/librate_adjusting_pcm_ring3.so.3
+              ln -s librate_adjusting_pcm_ring3.so.3 \
+                release/abi3/librate_adjusting_pcm_ring3.so
+              cp include/rate_adjusting_pcm_ring3/rate_adjusting_pcm_ring3.h release/abi3/
+              cp build/rate_adjusting_pcm_ring3.pc release/abi3/
+
+              tar -C release -czf "rate-adjusting-pcm-ring-$RELEASE_TAG-debian13-$(dpkg --print-architecture).tar.gz" \
+                abi3
+
+              debian_version="$(dpkg-parsechangelog -S Version)"
+              debian_arch="$(dpkg --print-architecture)"
+              cp "build/debian-source/librate-adjusting-pcm-ring3_${debian_version}_${debian_arch}.deb" release/
+              cp "build/debian-source/librate-adjusting-pcm-ring3-dev_${debian_version}_${debian_arch}.deb" release/
+            '
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shared-library-debian13-${{ matrix.arch }}
+          path: rate-adjusting-pcm-ring-${{ inputs.tag }}-debian13-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: debian-packages-debian13-${{ matrix.arch }}
+          path: release/*.deb
+          if-no-files-found: error
+      - name: Remove the disposable quality image
+        if: always()
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-release-${{ matrix.arch }}
+        run: docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+
+  source:
+    needs: source-revision
+    name: Source archive
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.code_ref }}
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring_workflows
+          ref: main
+          path: .workflow-support
+      - name: Download the released samplerate adapter packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          .workflow-support/scripts/fetch-samplerate-adapter-debs.sh
+          '${{ inputs.samplerate_adapter_repository }}'
+          '${{ inputs.samplerate_adapter_tag }}'
+          amd64
+          build/samplerate-adapter-debs
+      - name: Build the disposable Rust quality image
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-release-source
+        run: |
+          docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+          DOCKER_BUILDKIT=1 make SAMPLERATE_ADAPTER_DEB_DIR="$PWD/build/samplerate-adapter-debs" \
+            QUALITY_IMAGE="$QUALITY_IMAGE" quality-image
+          echo "QUALITY_IMAGE=$QUALITY_IMAGE" >> "$GITHUB_ENV"
+      - name: Build and validate the release source archive
+        env:
+          TAG: ${{ inputs.tag }}
+        run: >
+          RPTADV_CONTAINER_PULL=0 sh tools/run-in-quality-container.sh "$QUALITY_IMAGE"
+          env PACKAGE_VERSION="${TAG#v}" make distcheck
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-archive
+          path: build/rate-adjusting-pcm-ring-*.tar.gz
+          if-no-files-found: error
+      - name: Remove the disposable quality image
+        if: always()
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-release-source
+        run: docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+
+  publish:
+    needs: [binaries, source]
+    name: Publish GitHub release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.code_ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shared-library-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: debian-packages-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: source-archive
+          path: release-source
+      - name: Stage corresponding source and normalize package names
+        id: stage-release
+        run: |
+          set -euo pipefail
+          sources=(release-source/*.tar.gz)
+          [[ ${#sources[@]} == 1 && -f "${sources[0]}" ]]
+          cp -- "${sources[0]}" release/
+          printf 'source-archive=%s\n' "${sources[0]##*/}" >> "$GITHUB_OUTPUT"
+          for package in release/*.deb; do
+            normalized="${package//\~/.}"
+            if [[ "$normalized" != "$package" ]]; then mv -- "$package" "$normalized"; fi
+          done
+      - name: Prepare the SD image release manifest
+        id: image-manifest
+        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        with:
+          asset-directory: release
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          tag: ${{ inputs.tag }}
+          source-archive: ${{ steps.stage-release.outputs.source-archive }}
+      - name: Publish release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          prerelease=()
+          case "$TAG" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          gh release create "$TAG" release/*.tar.gz release/*.deb release/release-manifest.json \
+            --generate-notes --title "$TAG" "${prerelease[@]}"
+      - name: Notify the SD image builder
+        continue-on-error: true
+        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          tag: ${{ inputs.tag }}
+          manifest-sha256: ${{ steps.image-manifest.outputs.manifest-sha256 }}
+          token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}
+
+  notify-package-index:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Notify USBRadioPlus after release publication
+        uses: cpeter1207/USBRadioPlus-Workflows/actions/dispatch-package-index@main
+        with:
+          package-repository: cpeter1207/rate_adjusting_pcm_ring
+          package-tag: ${{ inputs.tag }}
+          samplerate-adapter-tag: ${{ inputs.samplerate_adapter_tag }}
+          token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}

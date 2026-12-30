@@ -1,0 +1,223 @@
+name: Verified adapter release
+
+on:
+  workflow_call:
+    secrets:
+      APT_INDEX_DISPATCH_TOKEN:
+        required: false
+      IMAGE_BUILD_DISPATCH_TOKEN:
+        required: false
+    inputs:
+      code_ref:
+        description: Immutable adapter-source revision to release.
+        type: string
+        required: true
+      tag:
+        description: Release tag.
+        type: string
+        required: true
+
+permissions:
+  checks: read
+  contents: write
+  pull-requests: read
+
+jobs:
+  source-revision:
+    name: Verify merged Debian 13 source revision
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-portaudio-alsa-adapter
+          ref: main
+          fetch-depth: 0
+      - name: Require an immutable main revision, semantic tag, and matching Debian upstream version
+        env:
+          CODE_REF: ${{ inputs.code_ref }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          code_commit="$(git rev-parse "$CODE_REF^{commit}")"
+          git merge-base --is-ancestor "$code_commit" origin/main
+
+          pr_head="$(gh api "repos/cpeter1207/rptadv-portaudio-alsa-adapter/commits/$code_commit/pulls" \
+            --jq ".[] | select(.merged_at != null and .merge_commit_sha == \"$code_commit\") | .head.sha")"
+          test -n "$pr_head"
+          quality="$(gh api "repos/cpeter1207/rptadv-portaudio-alsa-adapter/commits/$pr_head/check-runs?per_page=100" \
+            --jq '[.check_runs[] | select(.name | endswith("Required quality gate"))] | sort_by(.id) | last | .conclusion')"
+          test "$quality" = success
+
+          release_version="${TAG#v}"
+          case "$release_version" in
+            *-*)
+              release_base="${release_version%%-*}"
+              release_prerelease="${release_version#*-}"
+              normalized_upstream="${release_base}~${release_prerelease//./}"
+              ;;
+            *) normalized_upstream="$release_version" ;;
+          esac
+
+          changelog="$(mktemp)"
+          trap 'rm -f "$changelog"' EXIT
+          git show "$code_commit:debian/changelog" > "$changelog"
+          debian_version="$(dpkg-parsechangelog -l"$changelog" -S Version)"
+          debian_without_epoch="${debian_version#*:}"
+          debian_upstream="${debian_without_epoch%-*}"
+          test "$normalized_upstream" = "$debian_upstream"
+
+  binaries:
+    needs: source-revision
+    name: Debian 13 ${{ matrix.arch }} artifacts
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ghcr.io/cpeter1207/rptadv-portaudio-alsa-adapter-quality:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-portaudio-alsa-adapter
+          ref: ${{ inputs.code_ref }}
+      - name: Verify native target architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+      - name: Verify Debian package build prerequisites
+        run: dpkg-query -W cargo rustc
+      - name: Build shared object and Debian packages
+        env:
+          PACKAGE_VERSION: ${{ inputs.tag }}
+        run: |
+          export PACKAGE_VERSION="${PACKAGE_VERSION#v}"
+          make clean all debian-package-check
+          # The Debian build generates pkg-config metadata in its disposable
+          # source tree. Generate the release copy in this checkout as well.
+          make build/rptadv_portaudio_alsa_adapter.pc
+          mkdir -p release
+          cp "build/librptadv_portaudio_alsa_adapter.so.2.$PACKAGE_VERSION" release/
+          ln -s "librptadv_portaudio_alsa_adapter.so.2.$PACKAGE_VERSION" \
+            release/librptadv_portaudio_alsa_adapter.so.2
+          ln -s librptadv_portaudio_alsa_adapter.so.2 \
+            release/librptadv_portaudio_alsa_adapter.so
+          cp include/rptadv_portaudio_alsa_adapter/rptadv_portaudio_alsa_adapter.h release/
+          cp build/rptadv_portaudio_alsa_adapter.pc release/
+          tar -C release -czf "rptadv-portaudio-alsa-adapter-${{ inputs.tag }}-debian13-${{ matrix.arch }}.tar.gz" .
+          debian_version="$(dpkg-parsechangelog -S Version)"
+          debian_arch="$(dpkg --print-architecture)"
+          cp "build/debian-source/librptadv-portaudio-alsa-adapter2_${debian_version}_${debian_arch}.deb" release/
+          cp "build/debian-source/librptadv-portaudio-alsa-adapter-dev_${debian_version}_${debian_arch}.deb" release/
+      - uses: actions/upload-artifact@v7
+        with:
+          name: shared-library-debian13-${{ matrix.arch }}
+          path: rptadv-portaudio-alsa-adapter-${{ inputs.tag }}-debian13-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: debian-packages-debian13-${{ matrix.arch }}
+          path: release/*.deb
+          if-no-files-found: error
+
+  source:
+    needs: source-revision
+    name: Source archive
+    runs-on: ubuntu-24.04
+    container: ghcr.io/cpeter1207/rptadv-portaudio-alsa-adapter-quality:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-portaudio-alsa-adapter
+          ref: ${{ inputs.code_ref }}
+      - name: Build and validate release source archive
+        env:
+          PACKAGE_VERSION: ${{ inputs.tag }}
+        run: |
+          export PACKAGE_VERSION="${PACKAGE_VERSION#v}"
+          make distcheck
+      - uses: actions/upload-artifact@v7
+        with:
+          name: source-archive
+          path: build/rptadv-portaudio-alsa-adapter-*.tar.gz
+          if-no-files-found: error
+
+  publish:
+    needs: [binaries, source]
+    name: Publish GitHub release
+    runs-on: ubuntu-24.04
+    env:
+      INDEX_TOKEN: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-portaudio-alsa-adapter
+          ref: ${{ inputs.code_ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shared-library-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: debian-packages-*
+          path: release
+          merge-multiple: true
+      - uses: actions/download-artifact@v8
+        with:
+          name: source-archive
+          path: release-source
+      - name: Stage corresponding source and normalize package names
+        id: stage-release
+        run: |
+          set -euo pipefail
+          sources=(release-source/*.tar.gz)
+          [[ ${#sources[@]} == 1 && -f "${sources[0]}" ]]
+          cp -- "${sources[0]}" release/
+          printf 'source-archive=%s\n' "${sources[0]##*/}" >> "$GITHUB_OUTPUT"
+          for package in release/*.deb; do
+            normalized="${package//\~/.}"
+            if [[ "$normalized" != "$package" ]]; then mv -- "$package" "$normalized"; fi
+          done
+      - name: Prepare the SD image release manifest
+        id: image-manifest
+        uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+        with:
+          asset-directory: release
+          repository: cpeter1207/rptadv-portaudio-alsa-adapter
+          tag: ${{ inputs.tag }}
+          source-archive: ${{ steps.stage-release.outputs.source-archive }}
+      - name: Publish release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          prerelease=()
+          case "$TAG" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          gh release create "$TAG" release/*.tar.gz release/*.deb release/release-manifest.json \
+            --generate-notes --title "$TAG" "${prerelease[@]}"
+      - name: Notify the SD image builder
+        continue-on-error: true
+        uses: cpeter1207/rpt_advanced-workflows/.github/actions/dispatch-image-release@main
+        with:
+          repository: cpeter1207/rptadv-portaudio-alsa-adapter
+          tag: ${{ inputs.tag }}
+          manifest-sha256: ${{ steps.image-manifest.outputs.manifest-sha256 }}
+          token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}
+      - name: Refresh signed package index
+        if: env.INDEX_TOKEN != ''
+        uses: cpeter1207/USBRadioPlus-Workflows/actions/dispatch-package-index@main
+        with:
+          package-repository: ${{ github.repository }}
+          package-tag: ${{ inputs.tag }}
+          token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+      - name: Report unavailable package-index dispatch
+        if: env.INDEX_TOKEN == ''
+        run: echo '::notice::APT_INDEX_DISPATCH_TOKEN was not supplied; release assets are published, but the signed package index was not refreshed.'

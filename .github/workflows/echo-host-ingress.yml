@@ -1,0 +1,295 @@
+name: EchoLink host ingress compatibility
+run-name: EchoLink ingress / ${{ inputs.controller_ref }} / ${{ inputs.ring_ref }}
+
+on:
+  workflow_call:
+    inputs:
+      code_ref:
+        type: string
+        required: true
+      controller_ref:
+        type: string
+        required: true
+      ring_ref:
+        type: string
+        required: true
+      coverage:
+        type: boolean
+        default: false
+      coverage_source:
+        type: string
+        default: ''
+      package:
+        type: string
+        default: ''
+      test_target:
+        type: string
+        default: ''
+      test_filter:
+        type: string
+        default: ''
+  workflow_dispatch:
+    inputs:
+      code_ref:
+        description: Exact 40-character EchoLink provider candidate SHA
+        type: string
+        required: true
+      controller_ref:
+        description: Exact 40-character controller candidate SHA
+        type: string
+        required: true
+      ring_ref:
+        description: Exact 40-character shared ring candidate SHA
+        type: string
+        required: true
+      coverage:
+        description: Generate the first controller production coverage report
+        type: boolean
+        default: false
+      coverage_source:
+        description: Comma-separated controller Rust sources for a focused report
+        type: string
+        default: ''
+      package:
+        description: Comma-separated controller packages; empty keeps the full report
+        type: string
+        default: ''
+      test_target:
+        description: Optional comma-separated lib/integration test targets
+        type: string
+        default: ''
+      test_filter:
+        description: Optional Rust test name or module path
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  ingress:
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ inputs.coverage && 60 || 25 }}
+    steps:
+      - name: Validate candidate revisions
+        env:
+          ECHO_REF: ${{ inputs.code_ref }}
+          CONTROLLER_REF: ${{ inputs.controller_ref }}
+          RING_REF: ${{ inputs.ring_ref }}
+        run: |
+          [[ "$ECHO_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$CONTROLLER_REF" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$RING_REF" =~ ^[0-9a-f]{40}$ ]]
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: ${{ inputs.controller_ref }}
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt-advanced-network-services
+          ref: ${{ inputs.code_ref }}
+          path: .test-echo
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.ring_ref }}
+          path: .test-ring
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced-workflows
+          path: .quality-tools
+          persist-credentials: false
+      - name: Stage the signed DTMF development and runtime libraries
+        shell: bash
+        run: |
+          mkdir .test-dtmf
+          cd .test-dtmf
+          release=https://github.com/cpeter1207/rpt-advanced-DSP/releases/download/librptadvdtmf%2Fv0.1.0-alpha.5
+          for name in librptadvdtmf1 librptadvdtmf-dev; do
+            file=${name}_0.1.0.alpha5-2_amd64.deb
+            curl --fail --location --silent --show-error --retry 3 "$release/$file" -o "$file"
+          done
+          sha256sum -c <<'HASHES'
+          a5c4e04740f76af7f302edef481460a1bbb565e5f370ebf75044e84ff71a8be6  librptadvdtmf1_0.1.0.alpha5-2_amd64.deb
+          49a99b274acede659b0e2b08cad0d2f4447853d5566afcbe03891900ccd72983  librptadvdtmf-dev_0.1.0.alpha5-2_amd64.deb
+          HASHES
+          for file in *.deb; do dpkg-deb -x "$file" .; done
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt-advanced-network-services
+          ref: 3e77301944fd99e7a8e49ad63f6a488c98064e7f
+          path: .test-iax
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/usbradioplus
+          ref: ca8e9724cdfb9da771c3cad8da8a87cd36d405b8
+          path: .test-usb
+          persist-credentials: false
+      - name: Verify installed candidate DSO in the native quality image
+        env:
+          QUALITY_IMAGE: ghcr.io/cpeter1207/rptadv-echolink-quality-debian13:latest
+          HOST_COVERAGE: ${{ inputs.coverage }}
+          COVERAGE_SOURCE: ${{ inputs.coverage_source }}
+          HOST_PACKAGE: ${{ inputs.package }}
+          TEST_TARGET: ${{ inputs.test_target }}
+          TEST_FILTER: ${{ inputs.test_filter }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          host_memory=4g
+          if [ "$HOST_COVERAGE" = true ]; then host_memory=8g; fi
+          docker() {
+            if [ "$1" = run ]; then
+              shift
+              command docker run --cpus=2 --memory="$host_memory" --memory-swap="$host_memory" --pids-limit=256 "$@"
+            else
+              command docker "$@"
+            fi
+          }
+          # The quoted script expands workspace paths inside the container.
+          # shellcheck disable=SC2016
+          . .quality-tools/tools/run-in-quality-container.sh \
+            "$QUALITY_IMAGE" "$GITHUB_WORKSPACE" sh -ec '
+              test "$(dpkg --print-architecture)" = amd64
+              . /etc/os-release
+              test "$VERSION_ID" = 13
+              export CARGO_BUILD_JOBS=2
+              # Product tests compile standalone bindings too. Use its current
+              # source contracts only in this disposable container; runtime
+              # qualification still requires the released dependency gate.
+              install -m 644 .test-iax/include/rptadv_iax2_client.h /usr/include/rptadv_iax2/
+              install -m 644 .test-usb/rust/product/include/usbradioplus_product.h /usr/include/
+              export CARGO_TARGET_DIR=/tmp/echolink-ring-target
+              ring_source=$(mktemp -d /tmp/echolink-ring-source.XXXXXX)
+              cp -a .test-ring/. "$ring_source/"
+              make -C "$ring_source" all install CARGO="cargo +1.85.0" \
+                PREFIX="$PWD/.test-sdk" LIBDIR="$PWD/.test-sdk/lib"
+              cp -a .test-dtmf/usr/lib/x86_64-linux-gnu/librptadvdtmf.so* .test-sdk/lib/
+              cp -a .test-dtmf/usr/include/. .test-sdk/include/
+              # Exercise the actual complete provider table, not only mock
+              # host fixtures. The account tests use loopback identities only.
+              export CARGO_TARGET_DIR=/tmp/echolink-provider-target
+              echo_source=$(mktemp -d /tmp/echolink-provider-source.XXXXXX)
+              echo_root=.test-echo
+              if [ -d "$echo_root/gateways/librptadvecholink" ]; then echo_root=$echo_root/gateways/librptadvecholink; fi
+              cp -a "$echo_root/." "$echo_source/"
+              make -C "$echo_source" all install CARGO="cargo +1.85.0" \
+                PREFIX="$PWD/.test-sdk" LIBDIR="$PWD/.test-sdk/lib"
+              export CARGO_TARGET_DIR=/tmp/echolink-host-target
+              export URP_PRODUCT_INCLUDE="$PWD/.test-sdk/include"
+              export RUSTFLAGS="${RUSTFLAGS:-} -L native=$PWD/.test-sdk/lib"
+              export LD_LIBRARY_PATH="$PWD/.test-sdk/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+              # Host loader tests require the complete candidate private set;
+              # the dependency image does not supply that runtime installation.
+              export RPT_ADVANCED_LIBDIR="$PWD/build"
+              if [ "$1" = true ]; then
+                if [ -z "$3" ]; then
+                  # The first report uses the unchanged production recipe.
+                  make rust-coverage CARGO=cargo
+                else
+                  # Subsequent closure runs only the selected component tests.
+                  sources=$2
+                  packages=$3
+                  targets=$4
+                  filter=$5
+                  for source in $(printf "%s" "$sources" | tr "," " "); do
+                    case "$source" in rust/*/src/*.rs) ;; *) exit 2 ;; esac
+                    test -f "$source"
+                  done
+                  case "$filter" in *[!a-zA-Z0-9_:]*) exit 2 ;; esac
+                  set --
+                  for package in $(printf "%s" "$packages" | tr "," " "); do
+                    case "$package" in
+                      rptadv-peer-support|rpt-advanced-core|rptadv-product|rpt-advanced-standalone|rptadv-asterisk-adapter|rptadv-jitter-client|rptadv-file-adapter|rptadv-speech-adapter) ;;
+                      *) exit 2 ;;
+                    esac
+                    set -- "$@" -p "$package"
+                  done
+                  test "$#" -gt 0
+                  for target in $(printf "%s" "$targets" | tr "," " "); do
+                    case "$target" in
+                      lib) set -- "$@" --lib ;;
+                      *[!a-zA-Z0-9_-]*) exit 2 ;;
+                      *) set -- "$@" --test "$target" ;;
+                    esac
+                  done
+                  export RUSTUP_TOOLCHAIN=nightly-2025-02-20
+                  export CARGO_TARGET_DIR=/tmp/echolink-host-target/focused-coverage
+                  export CARGO_LLVM_COV_TARGET_DIR="$CARGO_TARGET_DIR"
+                  eval "$(cargo llvm-cov show-env --branch --export-prefix)"
+                  cargo llvm-cov clean --workspace
+                  make rust-build CARGO=cargo
+                  export LIBRARY_PATH="$CARGO_TARGET_DIR/release${LIBRARY_PATH:+:$LIBRARY_PATH}"
+                  export LD_LIBRARY_PATH="$PWD/build:$LD_LIBRARY_PATH"
+                  selected=$(cargo test --locked --release "$@" "$filter" -- --list)
+                  case "$selected" in *": test"*) ;; *) exit 2 ;; esac
+                  ignore_files=$(find rust -name "*.rs" | while IFS= read -r candidate; do
+                    case ",$sources," in
+                      *",$candidate,"*) ;;
+                      *) printf "/%s\n" "$candidate" ;;
+                    esac
+                  done | sed "s|[.]|[.]|g" | paste -sd "|" -)
+                  test_status=0
+                  cargo test --locked --release "$@" "$filter" -- --test-threads=1 || test_status=$?
+                  mkdir -p build/coverage
+                  python3 tests/test_coverage_export.py
+                  python3 tests/export_rust_coverage.py cargo llvm-cov report --release --json \
+                    --ignore-filename-regex "$ignore_files|/tests/|/build[.]rs$" \
+                    --output-path build/coverage/rust.json
+                  python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert all(any(f[\"filename\"].endswith(s) for u in d[\"data\"] for f in u[\"files\"]) for s in sys.argv[2].split(\",\"))" build/coverage/rust.json "$sources"
+                  python3 tests/test_rust_product_surface.py --coverage build/coverage/rust.json
+                  exit "$test_status"
+                fi
+                exit 0
+              fi
+              cargo +1.85.0 test --locked -p rptadv-peer-support
+              cargo +1.85.0 clippy --locked -p rptadv-peer-support --all-targets -- -D warnings
+              RUSTDOCFLAGS="-D warnings" cargo +1.85.0 doc --locked -p rptadv-peer-support --no-deps
+              make rust-build CARGO="cargo +1.85.0"
+              export LD_LIBRARY_PATH="$PWD/build:$LD_LIBRARY_PATH"
+              readelf -d "$RPT_ADVANCED_LIBDIR/librptadv_product.so.2" | grep "SONAME.*librptadv_product.so.2"
+              cargo +1.85.0 fmt --all -- --check
+              cargo +1.85.0 clippy --locked -p rptadv-product --all-targets -- -D warnings
+              RUSTDOCFLAGS="-D warnings" cargo +1.85.0 doc --locked -p rptadv-product --no-deps
+              cargo +1.85.0 test --locked -p rptadv-product --lib link::ring::tests
+              cargo +1.85.0 test --locked -p rptadv-product --lib services::tests
+              cargo +1.85.0 test --locked -p rptadv-product --test echo_text
+              cargo +1.85.0 test --locked -p rptadv-product --test peer_observation
+              cargo +1.85.0 test --locked -p rptadv-product --lib link::text::tests
+              cargo +1.85.0 test --locked -p rptadv-product --lib configuration::tests
+              cargo +1.85.0 test --locked -p rptadv-product --lib control::tests
+              cargo +1.85.0 test --locked -p rptadv-product --lib link::session::tests::echo_source -- --test-threads=1
+              # The 2000-peer memory stress is a separate platform/load gate,
+              # not part of this bounded four-GiB host regression job.
+              cargo +1.85.0 test --locked -p rptadv-product --lib link::session::tests -- --test-threads=1 --skip egress_admission_above_1024
+              cargo +1.85.0 test --locked -p rptadv-product --lib host::tests::echo_ring_policy_survives_prepared_generation
+              cargo +1.85.0 test --locked -p rptadv-product --lib host::tests::echo_account_status_is_visible_without_active_links
+              cargo +1.85.0 test --locked -p rptadv-product --lib host::tests::echo_alias_routing_precedes_allstar_directory_lookup
+              cargo +1.85.0 test --locked -p rptadv-product --lib host::tests::incoming_echo_uses_its_validated_qso_and_protocol_qualified_link_key
+              cargo +1.85.0 test --locked -p rptadv-product --lib lifecycle::tests
+              cargo +1.85.0 test --locked -p rpt-advanced-standalone --lib host_services::
+              cargo +1.85.0 test --locked -p rpt-advanced-standalone --lib runtime::tests
+              cargo +1.85.0 test --locked -p rptadv-asterisk-adapter --lib services::
+              cargo +1.85.0 test --locked -p rptadv-asterisk-adapter --lib application::tests
+              cargo +1.85.0 test --locked -p rptadv-asterisk-adapter --lib lifecycle::tests
+              cargo +1.85.0 test --locked -p rpt-advanced-core --test link
+              cargo +1.85.0 test --locked -p rpt-advanced-core --test echo_identity
+              cargo +1.85.0 test --locked -p rpt-advanced-core --lib runtime::aggregate::tests::loop_rejection_queues_localized_rf_speech_to_the_local_transmitter
+              # Same-PID Asterisk activation uses only the synthetic radio and
+              # loopback Proxy; never use a configured device or public account.
+              asterisk -V
+              make -o rust-build build/app_rpt_advanced.so build/chan_rpt_fixture.so
+              fixture_modules=$(mktemp -d /tmp/echolink-host-modules.XXXXXX)
+              install -m 0755 build/app_rpt_advanced.so build/chan_rpt_fixture.so "$fixture_modules/"
+              RPT_TEST_MODULE_DIR="$fixture_modules" python3 tests/test_rust_asterisk_lifecycle.py
+            ' sh "$HOST_COVERAGE" "$COVERAGE_SOURCE" "$HOST_PACKAGE" "$TEST_TARGET" "$TEST_FILTER"
+      - uses: actions/upload-artifact@v7
+        if: always() && inputs.coverage
+        with:
+          name: controller-production-coverage
+          path: build/coverage/
+          if-no-files-found: error
