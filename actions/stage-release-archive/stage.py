@@ -91,6 +91,15 @@ COMPONENTS = {
         "rpt-advanced-phone-gateway", "rpt-advanced-webrtc-gateway",
     )
 }
+for library, runtime, sdk in (
+    ("librptadvmorse", "librptadvmorse1", "librptadvmorse-dev"),
+    ("librptadvtone", "librptadvtone1", "librptadvtone-dev"),
+    ("librptadvsignaling", "librptadvsignaling1", "librptadvsignaling-dev"),
+    ("rptadv-gpio-adapter", "librptadv-gpio-adapter1", "librptadv-gpio-adapter-dev"),
+    ("rptadv-hamlib-adapter", "librptadv-hamlib-adapter1", "librptadv-hamlib-adapter-dev"),
+    ("rptadv-portaudio-alsa-adapter", "librptadv-portaudio-alsa-adapter2", "librptadv-portaudio-alsa-adapter-dev"),
+):
+    COMPONENTS[f"cpeter1207/{library}"] = ({runtime, f"{runtime}-dbgsym", sdk}, {"amd64", "arm64"})
 OWNERS = {package: repo for repo, (packages, _) in COMPONENTS.items() for package in packages}
 PUBLISHERS = frozenset(f"cpeter1207/{name}" for name in (
     "USBRadioPlus", "rate_adjusting_pcm_ring", "rpt_advanced", "rpt-advanced-defaults",
@@ -129,7 +138,11 @@ DSP_PACKAGES = {
         "librnnoise0", "librnnoise-dev",
     },
 }
+MIXED_PUBLISHERS = {"cpeter1207/rpt-advanced-media", "cpeter1207/rpt-advanced-api"}
 GROUPS = {
+    "cpeter1207/rpt-advanced-media": {name: f"cpeter1207/{name}" for name in ("librptadvmedia", "librptadvmorse", "librptadvtone")},
+    "cpeter1207/rpt-advanced-api": {name: f"cpeter1207/{name}" for name in ("librptadvcontrollerapi", "librptadvstatus")},
+    "cpeter1207/rpt-advanced-hardware": {name: f"cpeter1207/{name}" for name in ("rptadv-gpio-adapter", "rpt-advanced-gpiod-adapter", "rpt-advanced-hwmon-adapter", "rptadv-hamlib-adapter", "rptadv-portaudio-alsa-adapter", "librptadvsignaling")},
     DSP: {unit: f"cpeter1207/{unit}" for unit in DSP_PACKAGES},
     "cpeter1207/rpt-advanced-language-packs": {
         repo.split("-lang-")[1]: repo for repo in COMPONENTS if "-lang-" in repo
@@ -138,7 +151,7 @@ GROUPS = {
         name: f"cpeter1207/rpt-advanced-{name}-gateway"
         for name in ("asl", "echolink", "phone", "webrtc")
     } | {name: f"cpeter1207/{name}" for name in (
-        "librptadvecholink", "librptadviax2", "rpt-advanced-resolver-adapter", "rptadv-sip-adapter",
+        "librptadvecholink", "librptadviax2", "rpt-advanced-resolver-adapter", "rptadv-sip-adapter", "rpt-advanced-jitter-adapter",
     )},
 }
 PUBLISHERS = PUBLISHERS | GROUPS.keys()
@@ -157,6 +170,8 @@ def require(condition, message):
 
 
 def component_owner(repository, tag):
+    if repository in MIXED_PUBLISHERS and TAG.fullmatch(tag):
+        return repository
     if repository in GROUPS:
         component, _, version = tag.partition("/")
         require(component in GROUPS[repository] and TAG.fullmatch(version),
@@ -378,13 +393,13 @@ def resolve_cohort():
         for release in sorted(eligible, key=lambda row: row["published_at"], reverse=True):
             tag = release["tag_name"]
             owner = component_owner(approved, tag)
-            key = f"{approved}/{tag.split('/')[0]}" if approved in GROUPS else approved
+            key = f"{approved}/{tag.split('/')[0]}" if owner != approved else approved
             if key in cohort:
                 continue
             asset = next(item for item in release["assets"] if item["name"] == MANIFEST)
             asset_digest(asset, f"https://github.com/{approved}/releases/download/{quote(tag, safe='')}/")
             cohort[key] = {"tag": tag, "manifest_digest": asset["digest"]}
-            if owner == approved:
+            if approved not in GROUPS:
                 break
     return cohort
 
@@ -456,7 +471,9 @@ def main():
     for key, pinned in cohort.items():
         repository = "/".join(key.split("/")[:2]) if args.cohort else key
         if args.cohort and repository in GROUPS:
-            require(key == f"{repository}/{pinned['tag'].split('/')[0]}", "Mismatched pinned component")
+            owner = component_owner(repository, pinned["tag"])
+            expected = repository if owner == repository else f"{repository}/{pinned['tag'].split('/')[0]}"
+            require(key == expected, "Mismatched pinned component")
         release = exact_release(repository, pinned["tag"])
         legacy = not stage_release(repository, release, args.architecture, args.output, index,
                                    pinned_digest=pinned["manifest_digest"] if args.cohort else None)

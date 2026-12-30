@@ -215,6 +215,15 @@ class ReleaseIntake(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "publisher"):
             self.run_stage(self.release([other]), "arm64")
 
+    def test_mixed_publishers_separate_the_service_from_library_tags(self):
+        owner = runpy.run_path(str(SCRIPT))["component_owner"]
+        for service, library in (("media", "librptadvmedia"), ("api", "librptadvstatus")):
+            repository = f"cpeter1207/rpt-advanced-{service}"
+            self.assertEqual(owner(repository, TAG), repository)
+            self.assertEqual(owner(repository, f"{library}/{TAG}"), f"cpeter1207/{library}")
+            with self.assertRaises(ValueError):
+                owner(repository, f"librptadvsignaling/{TAG}")
+
     def test_scoped_release_stages_its_own_gateway_only(self):
         self.repository = "cpeter1207/rpt-advanced-network-services"
         self.tag = "phone/v9.8.7"
