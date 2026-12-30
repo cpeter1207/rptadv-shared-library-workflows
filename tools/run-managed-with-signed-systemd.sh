@@ -54,11 +54,14 @@ if [[ $installed_product == "installed "* && $installed_product != "installed $p
 fi
 codec=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-codec-dev_*.deb Version)
 iax=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-iax2-client-dev_*.deb Version)
-pcm_sdk=(/fixture/managed-sdk-compat/librptadv-gateway-pcm-dev_*.deb)
-installed_pcm_sdk=$(dpkg-query -W -f='${db:Status-Status} ${Version}' librptadv-gateway-pcm-dev 2>/dev/null || :)
-if [[ $installed_pcm_sdk == "installed "* && $installed_pcm_sdk != "installed $(dpkg-deb -f "${pcm_sdk[0]}" Version)" ]]; then
-    compat+=("${pcm_sdk[0]}")
-fi
+for sdk in librptadv-gateway-pcm-dev librptadv-sip-adapter-dev; do
+    package=(/fixture/managed-sdk-compat/"${sdk}_"*.deb)
+    [[ ${#package[@]} == 1 && $(dpkg-deb -f "${package[0]}" Package) == "$sdk" ]]
+    installed=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$sdk" 2>/dev/null || :)
+    if [[ $installed == "installed "* && $installed != "installed $(dpkg-deb -f "${package[0]}" Version)" ]]; then
+        compat+=("${package[0]}")
+    fi
+done
 if [[ ${#compat[@]} -gt 2 || $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-codec-dev 2>/dev/null || :) != "ii  $codec" ||
       $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-iax2-client-dev 2>/dev/null || :) != "ii  $iax" ]]; then
     dpkg -i "${archives[@]}" "${compat[@]}"
