@@ -171,6 +171,11 @@ runs:
             provider_pair librptadv-gateway-pcm1 librptadv-gateway-pcm-dev "$gateway_floor" \
               librptadv_gateway_pcm.so.1 rptadv_gateway_pcm_v1.h
           fi
+          echo_floor=$(provider_floor librptadv-echo-ipc-dev)
+          if [[ -n "$echo_floor" ]]; then
+            signed_download librptadv-echo-ipc-dev
+            verify_native librptadv-echo-ipc-dev ge "$echo_floor" usr/share/rpt-advanced/sdk/echo-ipc/Cargo.toml
+          fi
           crosspoint_floor=$(provider_floor librptadv-audio-crosspoint-dev)
           if [[ -n "$media_floor" && -z "$crosspoint_floor" ]]; then
             crosspoint_floor=0.1.1
