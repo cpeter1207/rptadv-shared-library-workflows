@@ -44,11 +44,39 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           test "$(dpkg --print-architecture)" = "$ARCH"
-          dpkg-buildpackage -A -us -uc
+          version=$(dpkg-parsechangelog -S Version)
+          tag=v$(printf '%s' "$version" | tr '~' '-')
+          source_archive="rpt-advanced-console_${tag#v}_source.tar.gz"
+          export RPT_CONSOLE_SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$source_archive"
+          if [ "$ARCH" = amd64 ]; then
+            dpkg-buildpackage --build=full -us -uc
+            mkdir qualified
+            source_package="rpt-advanced-console_$version"
+            dpkg-source -x "../$source_package.dsc" "$RUNNER_TEMP/console-source"
+            cmp package-lock.json "$RUNNER_TEMP/console-source/package-lock.json"
+            cmp COPYING "$RUNNER_TEMP/console-source/COPYING"
+            tar -C .. -czf "qualified/$source_archive" "$source_package.dsc" "$source_package.tar.xz"
+          else
+            dpkg-buildpackage -A -us -uc
+          fi
           set -- ../rpt-advanced-console_*_all.deb
           test "$#" -eq 1
           dpkg --install "$1"
           python3 tests/test_console_package.py --installed
+          if [ "$ARCH" = amd64 ]; then
+            python3 tests/test_console_package.py "$1"
+            filename=$(basename "$1" | tr '~' '.')
+            cp "$1" "qualified/$filename"
+            git rev-parse "$GITHUB_SHA^{tree}" > qualified/source-tree
+            (cd qualified && sha256sum -- *.deb *.tar.gz source-tree > SHA256SUMS)
+          fi
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64'
+        with:
+          name: console-qualified-release
+          path: qualified/
+          if-no-files-found: error
+          compression-level: 0
   browser-shards:
     name: Browser coverage shard ${{ matrix.shard }}
     if: inputs.sharded-coverage
