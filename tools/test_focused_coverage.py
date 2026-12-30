@@ -278,7 +278,7 @@ stage_loopback_api "$WORK_ROOT/out"
 
 class FullCoverage(unittest.TestCase):
     def test_amd64_only_opt_in_keeps_coverage_required(self):
-        text = WORKFLOW.with_name("quality.yml").read_text()
+        text = WORKFLOW.with_name("controller-quality.yml").read_text()
         self.assertRegex(
             text,
             r"(?m)^      amd64_suite_in_coverage:\n"

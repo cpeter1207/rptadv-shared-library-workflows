@@ -91,7 +91,7 @@ class PrivateSofiaTests(unittest.TestCase):
             )
 
     def test_preflight_and_all_quality_jobs_provision(self):
-        for name, count in [("preflight.yml", 1), ("quality.yml", 2)]:
+        for name, count in [("controller-preflight.yml", 1), ("controller-quality.yml", 2)]:
             workflow = (ROOT / ".github/workflows" / name).read_text()
             self.assertEqual(
                 workflow.count("/.github/actions/provision-private-sofia@main"), count
