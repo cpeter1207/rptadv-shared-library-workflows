@@ -3,6 +3,10 @@ name: Watchdog quality
 
 on:
   workflow_call:
+    inputs:
+      source-directory:
+        type: string
+        default: services/watchdog
 
 permissions:
   contents: read
@@ -16,7 +20,7 @@ jobs:
           persist-credentials: false
       - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@f7ca8870d69ed874dd3e208042ca3434a4d5c332
         with:
-          path: services/watchdog
+          path: ${{ inputs.source-directory }}
       - name: Install the shared quality baseline's Ruff version
         uses: astral-sh/ruff-action@278981a28ce3188b1e39527901f38254bf3aac89 # v4.1.0
         with:
@@ -30,3 +34,4 @@ jobs:
     uses: ./.github/workflows/watchdog-package.yml
     with:
       full-check: true
+      source-directory: ${{ inputs.source-directory }}
