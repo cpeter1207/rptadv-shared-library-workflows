@@ -171,6 +171,18 @@ runs:
               provider_pair "$stem$major" "$stem-dev" "$floor" "${header}.so.$major" "${header#lib}/${header#lib}.h"
             fi
           }
+          for specification in \
+            'librptadvradio librptadvradio5 librptadvradio-dev librptadvradio.so.5 rptadvradio/rptadvradio.h' \
+            'librptadvschedule librptadvschedule1 librptadvschedule-dev librptadvschedule.so.1 rptadvschedule/rptadvschedule.h' \
+            'librptadvtemplate librptadvtemplate1 librptadvtemplate-dev librptadvtemplate.so.1 rptadvtemplate/rptadvtemplate.h' \
+            'rate_adjusting_pcm_ring librate-adjusting-pcm-ring3 librate-adjusting-pcm-ring3-dev librate_adjusting_pcm_ring3.so.3 rate_adjusting_pcm_ring3/rate_adjusting_pcm_ring3.h'; do
+            read -r repository runtime sdk library header <<< "$specification"
+            floor=$(provider_floor "$sdk")
+            if [[ -n "$floor" ]] && ! jq -e --arg repo "$repository" 'any(.[]; .repository == $repo)' "$GITHUB_WORKSPACE/$MANIFEST_PATH" >/dev/null; then
+              provider_pair "$runtime" "$sdk" "$floor" "$library" "$header"
+              printf '%s\n' "$runtime" "$sdk" >> "$directory/.signed-controller-sdk-pairs"
+            fi
+          done
           hardware_pair rptadv-gpio-adapter librptadv-gpio-adapter 1 librptadv_gpio_adapter
           hardware_pair rptadv-portaudio-alsa-adapter librptadv-portaudio-alsa-adapter 2 librptadv_portaudio_alsa_adapter
           iax_floor=$(provider_floor librptadv-iax2-client-dev)
@@ -621,6 +633,9 @@ runs:
         done
         download() {
           repository=$1 tag=$2 package=$3
+          if [[ -f "$directory/.signed-controller-sdk-pairs" ]] && grep -Fxq "$package" "$directory/.signed-controller-sdk-pairs"; then
+            return
+          fi
           if [[ $repository == rptadv-gpio-adapter ]] && compgen -G "$directory/${package}_*_$architecture.deb" >/dev/null; then
             return
           fi
