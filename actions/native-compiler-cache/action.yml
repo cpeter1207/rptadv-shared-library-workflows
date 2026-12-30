@@ -1,0 +1,28 @@
+name: Restore compiler outputs in a native Debian job
+description: Enable the Rust compiler cache for commands run directly in the job container.
+inputs:
+  component:
+    required: true
+    description: Name of the component being compiled
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      id: setup
+      run: |
+        set -euo pipefail
+        if ! command -v sccache >/dev/null; then
+          apt-get update -qq
+          apt-get install -y --no-install-recommends sccache
+        fi
+        echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
+        echo "RUSTC_WRAPPER=$(command -v sccache)" >> "$GITHUB_ENV"
+        echo "SCCACHE_DIR=$RUNNER_TEMP/rpt-compiler-cache" >> "$GITHUB_ENV"
+        echo 'SCCACHE_CACHE_SIZE=768M' >> "$GITHUB_ENV"
+    - uses: actions/cache@v4
+      with:
+        path: ${{ runner.temp }}/rpt-compiler-cache
+        key: native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
+        restore-keys: |
+          native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ strategy.job-index }}-
+          native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-
