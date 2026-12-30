@@ -1,0 +1,40 @@
+name: Verify independent signed package upgrades
+on:
+  workflow_dispatch:
+    inputs:
+      baseline:
+        required: true
+        description: Full USBRadioPlus signed archive commit before the release
+        type: string
+      candidate:
+        required: true
+        description: Full USBRadioPlus signed archive commit after the release
+        type: string
+      packages:
+        required: true
+        description: One line per component containing candidate version, runtime package and SDK package
+        type: string
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+    runs-on: ${{ matrix.arch == 'arm64' && 'ubuntu-24.04-arm' || 'ubuntu-24.04' }}
+    container: debian:trixie-slim
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Verify signed package transactions on the native platform
+        env:
+          BASELINE: ${{ inputs.baseline }}
+          CANDIDATE: ${{ inputs.candidate }}
+          PACKAGES: ${{ inputs.packages }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          apt-get update -qq
+          apt-get install -y --no-install-recommends ca-certificates curl gpg
+          bash tools/check-signed-upgrades.sh
