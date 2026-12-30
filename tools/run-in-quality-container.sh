@@ -176,7 +176,14 @@ fi
 if [ "$pass_docker_socket" = '1' ]; then
 	set -- --volume /var/run/docker.sock:/var/run/docker.sock "$@"
 fi
-docker run --rm --env "RPTADV_QUALITY_IMAGE=$run_image" \
+quality_identity=$run_image
+case "$run_image" in
+    rpt-compiler-cache:*)
+        quality_identity=$(docker image inspect --format '{{index .Config.Labels "org.rptadvanced.compiler-cache.base"}}' "$run_image")
+        test -n "$quality_identity"
+        ;;
+esac
+docker run --rm --env "RPTADV_QUALITY_IMAGE=$quality_identity" \
 	--env "RPTADV_SOURCE_REVISION=$source_revision" \
 	--env "RPTADV_SOURCE_TRACKED_DIRTY=$source_tracked_dirty" --cidfile "$docker_cidfile" --name "$name" --label rpt_advanced.test=true \
 	--label "$project_label" --label "$scope_label" \
