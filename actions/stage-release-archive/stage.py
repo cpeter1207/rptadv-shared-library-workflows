@@ -99,6 +99,9 @@ PUBLISHERS = frozenset(f"cpeter1207/{name}" for name in (
     "librptadvdtmf", "librptadvecholink", "librptadviax2", "librptadvremote", "librptadvschedule",
     "librptadvtone", "librptadvmorse", "librptadvtemplate",
 )) | COMPONENTS.keys()
+COMPONENTS["cpeter1207/rpt-advanced-echolink-gateway"][0].add("librptadv-echo-ipc-dev")
+OWNERS["librptadv-echo-ipc-dev"] = "cpeter1207/rpt-advanced-echolink-gateway"
+
 DSP = "cpeter1207/rpt-advanced-DSP"
 DSP_PACKAGES = {
     "librptadvctcss": {
