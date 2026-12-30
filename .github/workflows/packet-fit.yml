@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: ${{ startsWith(inputs.target, 'ring') && 'cpeter1207/rate_adjusting_pcm_ring' || 'cpeter1207/librptadvecholink' }}
+          repository: ${{ startsWith(inputs.target, 'ring') && 'cpeter1207/rate_adjusting_pcm_ring' || 'cpeter1207/rpt-advanced-network-services' }}
           ref: ${{ inputs.code_ref }}
           persist-credentials: false
       - uses: actions/checkout@v7
@@ -111,10 +111,14 @@ jobs:
               command docker "$@"
             fi
           }
+          root="$GITHUB_WORKSPACE"
+          if [[ $CHECK_TARGET != ring* && -d "$root/gateways/librptadvecholink" ]]; then
+            root="$root/gateways/librptadvecholink"
+          fi
           # Expand the quoted script's variables in the container, not on the host.
           # shellcheck disable=SC2016
           . .quality-tools/tools/run-in-quality-container.sh \
-            "$QUALITY_IMAGE" "$GITHUB_WORKSPACE" sh -ec '
+            "$QUALITY_IMAGE" "$root" sh -ec '
               test "$(dpkg --print-architecture)" = amd64
               . /etc/os-release
               test "$VERSION_ID" = 13
@@ -183,5 +187,7 @@ jobs:
         if: always() && (startsWith(inputs.target, 'ring') || inputs.target == 'coverage')
         with:
           name: ${{ inputs.target == 'coverage' && 'echolink-production-coverage' || 'ring-production-coverage' }}
-          path: build/coverage
+          path: |
+            build/coverage
+            gateways/librptadvecholink/build/coverage
           if-no-files-found: error
