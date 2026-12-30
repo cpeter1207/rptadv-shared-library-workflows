@@ -118,7 +118,7 @@ class ExternalSipTests(unittest.TestCase):
                 self.assertFalse((root / "output").exists())
 
     def test_sofia_steps_remain_guarded(self):
-        for name, total in (("preflight", 1), ("quality", 3), ("documentation", 1), ("release", 2)):
+        for name, total in (("preflight", 1), ("quality", 3), ("documentation", 1), ("release", 1)):
             text = (ROOT / f".github/workflows/{name}.yml").read_text()
             self.assertEqual(text.count(GUARD), total, name)
         release = (ROOT / ".github/workflows/release.yml").read_text()
@@ -164,26 +164,25 @@ class ExternalSipTests(unittest.TestCase):
 
     def test_release_package_assets_follow_the_two_profiles(self):
         release = (ROOT / ".github/workflows/release.yml").read_text()
-        steps = release.split("      - name: Build Debian packages\n", 1)[1]
+        steps = release.split("      - name: Recover the qualified Sofia package inventory\n", 1)[1]
         shell = textwrap.dedent(steps.split("        run: |\n", 1)[1].split("      - uses:", 1)[0])
         for external in ("true", ""):
             with self.subTest(external=external), tempfile.TemporaryDirectory() as scratch:
                 root = Path(scratch)
                 workspace = root / "source"
                 workspace.mkdir()
-                sofia = workspace / "sofia-packages"
+                qualified = workspace / "release"
+                qualified.mkdir()
+                (qualified / "controller.deb").touch()
                 if not external:
-                    sofia.mkdir()
-                    (sofia / "legacy.deb").touch()
-                build = root / "dpkg-buildpackage"
-                build.write_text("#!/bin/sh\ntouch ../controller.deb\n")
-                build.chmod(0o755)
-                subprocess.run(
-                    ["sh", "-ec", shell], cwd=workspace, check=True,
-                    env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}", "EXTERNAL_SIP": external},
-                )
+                    (qualified / "libsofia-sip-ua0_test_amd64.deb").touch()
+                    (qualified / "sofia.tar.gz").touch()
+                output = root / "output"
+                subprocess.run(["bash", "-ec", shell], cwd=workspace, check=True,
+                               env={**os.environ, "ARCH": "amd64", "GITHUB_OUTPUT": str(output)})
+                self.assertEqual(output.read_text().strip(), "external-sip=" + (external or "false"))
                 files = {path.name for path in (workspace / "release-packages").iterdir()}
-                self.assertEqual(files, {"controller.deb"} if external else {"controller.deb", "legacy.deb"})
+                self.assertEqual(files, {"controller.deb"} if external else {"controller.deb", "libsofia-sip-ua0_test_amd64.deb"})
 
 if __name__ == "__main__":
     unittest.main()

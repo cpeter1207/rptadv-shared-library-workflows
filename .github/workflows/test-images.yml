@@ -9,11 +9,18 @@ on:
         required: true
   workflow_call:
     inputs:
+      quality_run:
+        type: string
+        default: ''
+      quality_tree:
+        type: string
+        default: ''
       code_ref:
         description: Production release tag or commit
         type: string
         required: true
 permissions:
+  actions: read
   contents: read
   packages: write
 concurrency:
@@ -72,6 +79,15 @@ jobs:
         with:
           manifest: production/.github/dependencies.json
           stage-api-runtime: 'true'
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/restore-debian-build@main
+        if: inputs.quality_run != ''
+        with:
+          run-id: ${{ inputs.quality_run }}
+          architecture: ${{ matrix.arch }}
+          tree: ${{ inputs.quality_tree }}
+          source-policy: optional
+      - name: Prepare the image package context
+        run: mkdir -p release
       - uses: docker/setup-buildx-action@v4
       - uses: docker/login-action@v4
         with:
@@ -95,10 +111,13 @@ jobs:
           file: containers/test.Dockerfile
           target: ${{ needs.resolve.outputs.installed-target }}
           platforms: linux/${{ matrix.arch }}
-          build-args: DEBIAN_VERSION=13
+          build-args: |
+            DEBIAN_VERSION=13
+            PACKAGE_BUILD=${{ inputs.quality_run != '' && 'qualified-build' || 'build' }}
           build-contexts: |
             production=https://github.com/cpeter1207/rpt_advanced.git#${{ needs.resolve.outputs.revision }}
             dependencies=dependencies/packages
+            qualified=release
           load: true
           tags: ghcr.io/cpeter1207/rpt-advanced-test-installed-debian13:${{ needs.resolve.outputs.revision }}-${{ matrix.arch }}
           cache-from: type=gha,scope=test-debian13-${{ matrix.arch }}

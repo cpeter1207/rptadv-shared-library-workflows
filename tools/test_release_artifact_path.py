@@ -28,44 +28,26 @@ def main():
     )
     workflow = Path(".github/workflows/release.yml").read_text()
     package_job = workflow.split("  packages:\n", 1)[1].split("  publish:\n", 1)[0]
-    steps = re.split(r"(?m)^      - ", package_job)[1:]
-    assert steps[0].startswith("uses: actions/checkout@"), "checkout must run first"
-    dependency_step = steps[1]
-    assert re.search(
-        r"(?m)^\s+uses: cpeter1207/rpt_advanced-workflows/"
-        r"\.github/actions/install-shared-dependencies@main$",
-        dependency_step,
-    ), "release must prepare selected dependencies immediately after checkout"
-    assert re.search(r"(?m)^\s+install: ['\"]?true['\"]?\s*$", dependency_step), (
-        "release must install dependencies over the base image's packages"
-    )
-    assert "/.github/actions/package-release-sofia@main" in package_job, (
-        "release must install the pinned Debian Sofia packages before building"
-    )
-    build = workflow.split("      - name: Build Debian packages\n", 1)[1]
-    run = build.split("      - uses:", 1)[0].split("run:", 1)[1].strip()
-    if run.startswith("|\n"):
-        run = textwrap.dedent(run[2:])
+    assert "actions/restore-debian-build@" in package_job
+    assert "dpkg-buildpackage" not in package_job
+    step = package_job.split("      - name: Recover the qualified Sofia package inventory", 1)[1]
+    run = textwrap.dedent(step.split("        run: |\n", 1)[1].split("      - uses:", 1)[0])
     upload = workflow.split("uses: actions/upload-artifact@", 1)[1]
     pattern = re.search(r"^\s+path: (.+)$", upload, re.MULTILINE).group(1)
     with tempfile.TemporaryDirectory() as temporary:
         root = Path(temporary)
         workspace = root / "workspace"
         workspace.mkdir()
-        sofia = workspace / "sofia-packages"
-        sofia.mkdir()
-        (sofia / "libsofia-sip-ua0_test_amd64.deb").write_text("sofia")
-        builder = root / "dpkg-buildpackage"
-        builder.write_text(
-            "#!/bin/sh\nprintf package > ../rpt-advanced_test_amd64.deb\n"
-        )
-        builder.chmod(0o755)
+        qualified = workspace / "release"
+        qualified.mkdir()
+        (qualified / "libsofia-sip-ua0_test_amd64.deb").write_text("sofia")
+        (qualified / "sofia.tar.gz").write_text("source")
+        (qualified / "rpt-advanced_test_amd64.deb").write_text("package")
         subprocess.run(
-            ["sh", "-ec", run],
-            cwd=workspace,
-            env={**os.environ, "PATH": f"{root}:{os.environ['PATH']}"},
-            check=True,
+            ["bash", "-ec", run], cwd=workspace,
+            env={**os.environ, "ARCH": "amd64", "GITHUB_OUTPUT": str(root / "output")}, check=True,
         )
+        assert (workspace / "sofia-packages/sofia.tar.gz").read_text() == "source"
         assert not ({".", ".."} & set(pattern.split("/"))), "unsafe upload path"
         packages = list(workspace.glob(pattern))
         assert {package.read_text() for package in packages} == {"package", "sofia"}

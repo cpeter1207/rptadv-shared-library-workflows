@@ -16,6 +16,7 @@ on:
         type: string
         required: true
 permissions:
+  actions: read
   contents: write
   checks: read
   pull-requests: read
@@ -25,6 +26,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   validate:
+    outputs:
+      run: ${{ steps.verified.outputs.run }}
+      tree: ${{ steps.verified.outputs.tree }}
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -32,7 +36,8 @@ jobs:
           repository: cpeter1207/rpt_advanced
           ref: main
           fetch-depth: 0
-      - name: Require a version tag
+      - id: verified
+        name: Require a version tag
         env:
           CODE_REF: ${{ inputs.code_ref }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -59,11 +64,19 @@ jobs:
           gh api "repos/$REPOSITORY/commits/$head_commit/check-runs?per_page=100" \
             --jq '[.check_runs[] | select(.name == "quality / Required quality gate" and .status == "completed" and .conclusion == "success")] | length > 0' \
             | grep -qx true
+          run=$(gh api "repos/$REPOSITORY/commits/$head_commit/check-runs?per_page=100" --jq '
+            [.check_runs[] | select(.name == "quality / Required quality gate" and .conclusion == "success" and .app.slug == "github-actions")] |
+            sort_by(.completed_at) | last.details_url | capture("/actions/runs/(?<id>[0-9]+)/job/").id')
+          test "$(gh api "repos/$REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.conclusion] | join(" ")')" = "$head_commit pull_request success"
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "tree=$code_tree" >> "$GITHUB_OUTPUT"
   verified-images:
     needs: validate
     uses: ./.github/workflows/test-images.yml
     with:
       code_ref: ${{ inputs.code_ref }}
+      quality_run: ${{ needs.validate.outputs.run }}
+      quality_tree: ${{ needs.validate.outputs.tree }}
   packages:
     outputs:
       external-sip: ${{ steps.shared-dependencies.outputs.external-sip }}
@@ -78,28 +91,27 @@ jobs:
           - arch: arm64
             runner: ubuntu-24.04-arm
     runs-on: ${{ matrix.runner }}
-    container: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/restore-debian-build@main
         with:
-          repository: cpeter1207/rpt_advanced
-          ref: ${{ inputs.code_ref }}
-      - name: Install ABI-matched shared dependencies
-        id: shared-dependencies
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/install-shared-dependencies@main
-        with:
-          install: 'true'
-      - name: Install the native Sofia packages
-        if: steps.shared-dependencies.outputs.external-sip != 'true'
-        uses: cpeter1207/rpt_advanced-workflows/.github/actions/package-release-sofia@main
-      - name: Build Debian packages
+          run-id: ${{ needs.validate.outputs.run }}
+          tree: ${{ needs.validate.outputs.tree }}
+          architecture: ${{ matrix.arch }}
+          source-policy: optional
+      - name: Recover the qualified Sofia package inventory
         env:
-          EXTERNAL_SIP: ${{ steps.shared-dependencies.outputs.external-sip }}
+          ARCH: ${{ matrix.arch }}
+        id: shared-dependencies
         run: |
-          DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
-          mkdir -p release-packages
-          cp ../*.deb release-packages/
-          if [ "$EXTERNAL_SIP" != true ]; then cp sofia-packages/*.deb release-packages/; fi
+          mkdir release-packages sofia-packages
+          mv release/*.deb release-packages/
+          if compgen -G 'release-packages/libsofia-sip-ua0_*.deb' >/dev/null; then
+            if [[ $ARCH == amd64 ]]; then mv release/*.tar.gz sofia-packages/; fi
+            echo 'external-sip=false' >> "$GITHUB_OUTPUT"
+          else
+            test -z "$(ls -A release)"
+            echo 'external-sip=true' >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/upload-artifact@v7
         with:
           name: debian13-${{ matrix.arch }}

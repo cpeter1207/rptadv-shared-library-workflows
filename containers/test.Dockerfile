@@ -1,5 +1,6 @@
 # syntax=docker/dockerfile:1.7
 ARG DEBIAN_VERSION=13
+ARG PACKAGE_BUILD=build
 FROM ghcr.io/cpeter1207/rpt-advanced-quality-debian${DEBIAN_VERSION}:latest AS sofia
 COPY tools/package_release_sofia.py tools/provision_private_sofia.py /tmp/
 # External SIP uses the authenticated Sofia runtime. Only older controllers
@@ -62,7 +63,12 @@ RUN DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b && \
       make build/chan_rpt_fixture.so build/asterisk-fixture/libusbradioplus_asterisk.so.1; \
     fi
 
-FROM build AS runtime-packages
+FROM ghcr.io/cpeter1207/rpt-advanced-quality-debian${DEBIAN_VERSION}:latest AS qualified-build
+WORKDIR /source
+COPY --from=production debian/control debian/control
+COPY --from=qualified *.deb /
+
+FROM ${PACKAGE_BUILD} AS runtime-packages
 COPY tools/stage_test_image_packages.py /tmp/stage_test_image_packages.py
 # Preserve source-built adapters, Product and CLI. Add the signed services
 # only to the installed image's package transaction.
