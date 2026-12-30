@@ -116,7 +116,7 @@ class ManagementDependencies(unittest.TestCase):
     def test_exact_managed_release_sdk_selection(self):
         step = ACTION.split("    - name: Reuse exact released managed codec and IAX2 SDKs", 1)[1]
         run = textwrap.dedent(step.split("      run: |\n", 1)[1].split(
-            "    - uses: cpeter1207/rptadv-shared-library-workflows", 1)[0])
+            "\n    - ", 1)[0])
         groups = {
             "rptadv-codec-adapters": (
                 "a" * 40, "0.1.0~alpha2-1.deb13", "v0.1.0-alpha2",
