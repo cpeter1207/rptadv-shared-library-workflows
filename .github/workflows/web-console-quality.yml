@@ -95,6 +95,9 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Install Git for the grouped checkout
+        if: inputs.source-directory != '.'
+        run: apt-get update && apt-get install -y --no-install-recommends git
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
@@ -138,6 +141,9 @@ jobs:
         run: |
           test "$SOURCE" = success
           if [ "$SHARDED" = true ]; then test "$SHARDS" = success; fi
+      - name: Install Git for the grouped checkout
+        if: inputs.source-directory != '.'
+        run: apt-get update && apt-get install -y --no-install-recommends git
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
