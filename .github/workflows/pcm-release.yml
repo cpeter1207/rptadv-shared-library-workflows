@@ -3,6 +3,12 @@ name: Verified shared-library release
 on:
   workflow_call:
     inputs:
+      source-directory:
+        type: string
+        default: '.'
+      quality-workflow:
+        type: string
+        default: quality.yml
       code_ref:
         description: Immutable merged production revision to release.
         type: string
@@ -46,22 +52,31 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           ref: main
           fetch-depth: 0
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@6779735f86c6af4f57d6ec909a08b1d11ec3a5ae
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
         id: qualified
         with:
           tag: ${{ inputs.tag }}
+          workflow: ${{ inputs.quality-workflow }}
       - name: Require validated main revision, semantic tag, and matching Debian version
         env:
+          SOURCE: ${{ inputs.source-directory }}
           HEAD_SHA: ${{ steps.qualified.outputs.head }}
           CODE_REF: ${{ inputs.code_ref }}
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          version_tag=$TAG
+          prefix=''
+          if [[ $SOURCE != . ]]; then
+            [[ $SOURCE == components/rate_adjusting_pcm_ring && $TAG == rate_adjusting_pcm_ring/v* ]]
+            version_tag=${TAG##*/}
+            prefix="$SOURCE/"
+          fi
+          [[ "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
           code_commit="$(git rev-parse "$CODE_REF^{commit}")"
           test "$code_commit" = "$(git rev-parse "$TAG^{commit}")"
           git merge-base --is-ancestor "$code_commit" origin/main
@@ -74,7 +89,7 @@ jobs:
             .status == "completed" and .conclusion == "success"
           ' <<< "$checks"
 
-          release_version="${TAG#v}"
+          release_version="${version_tag#v}"
           case "$release_version" in
             *-*)
               release_base="${release_version%%-*}"
@@ -86,7 +101,7 @@ jobs:
 
           changelog="$(mktemp)"
           trap 'rm -f "$changelog"' EXIT
-          git show "$code_commit:debian/changelog" > "$changelog"
+          git show "$code_commit:${prefix}debian/changelog" > "$changelog"
           debian_version="$(dpkg-parsechangelog -l"$changelog" -S Version)"
           debian_without_epoch="${debian_version#*:}"
           debian_upstream="${debian_without_epoch%-*}"
@@ -99,8 +114,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           ref: ${{ inputs.code_ref }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        with:
+          path: ${{ inputs.source-directory }}
       - uses: actions/download-artifact@v8
         with:
           pattern: pcm-release-*
@@ -115,6 +134,7 @@ jobs:
           PROVIDER_TAG: ${{ inputs.samplerate_adapter_tag }}
         run: |
           set -euo pipefail
+          TAG=${TAG##*/}
           tree=$(git rev-parse 'HEAD^{tree}')
           version=$(dpkg-parsechangelog -S Version)
           source="rate-adjusting-pcm-ring-${TAG#v}.tar.gz"
@@ -137,7 +157,7 @@ jobs:
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           tag: ${{ inputs.tag }}
           source-archive: ${{ steps.stage-release.outputs.source-archive }}
       - name: Publish release artifacts
@@ -155,7 +175,7 @@ jobs:
         continue-on-error: true
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           tag: ${{ inputs.tag }}
           manifest-sha256: ${{ steps.image-manifest.outputs.manifest-sha256 }}
           token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}
@@ -169,7 +189,7 @@ jobs:
       - name: Notify USBRadioPlus after release publication
         uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
         with:
-          package-repository: cpeter1207/rate_adjusting_pcm_ring
+          package-repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           package-tag: ${{ inputs.tag }}
           samplerate-adapter-tag: ${{ inputs.samplerate_adapter_tag }}
           token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}

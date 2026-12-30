@@ -1,6 +1,13 @@
 name: Console release
 on:
   workflow_call:
+    inputs:
+      source-directory:
+        type: string
+        default: '.'
+      quality-workflow:
+        type: string
+        default: quality.yml
     secrets:
       IMAGE_BUILD_DISPATCH_TOKEN:
         required: false
@@ -23,19 +30,25 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@6779735f86c6af4f57d6ec909a08b1d11ec3a5ae
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
         id: qualified
         with:
           tag: ${{ github.ref_name }}
+          workflow: ${{ inputs.quality-workflow }}
       - name: Require an already verified main revision
         id: review
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
           HEAD_SHA: ${{ steps.qualified.outputs.head }}
           TAG: ${{ github.ref_name }}
         run: |
           test "$GITHUB_REF_TYPE" = tag
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-~.][a-zA-Z0-9.]+)?$ ]]
+          if [[ $SOURCE_DIRECTORY != . ]]; then
+            [[ $SOURCE_DIRECTORY == services/web-console && $TAG == web-console/v* ]]
+          fi
+          version_tag=${TAG#web-console/}
+          [[ "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([-~.][a-zA-Z0-9.]+)?$ ]]
           commit=$(git rev-parse "$GITHUB_SHA^{commit}")
           test "$commit" = "$(git rev-parse "refs/tags/$TAG^{commit}")"
           gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" |
@@ -64,6 +77,7 @@ jobs:
         env:
           TAG: ${{ github.ref_name }}
         run: |
+          TAG=${TAG#web-console/}
           cd release-artifacts
           sha256sum --strict --check SHA256SUMS
           test "$(cat source-tree)" = "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse "$GITHUB_SHA^{tree}")"
@@ -103,6 +117,10 @@ jobs:
         with:
           name: console-debian-release
           path: release-artifacts/
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        with:
+          path: ${{ inputs.source-directory }}
       - name: Verify the Station bar served by the exact release package
         env:
           CI: 'true'
@@ -127,10 +145,11 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
+          version_tag=${TAG#web-console/}
           cd release-artifacts
           sha256sum --check SHA256SUMS
           gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag \
-            --generate-notes --notes "The matching source is in rpt-advanced-console_${TAG#v}_source.tar.gz." \
+            --generate-notes --notes "The matching source is in rpt-advanced-console_${version_tag#v}_source.tar.gz." \
             ./*.deb ./*_source.tar.gz release-manifest.json SHA256SUMS
           read -r digest _ < <(sha256sum release-manifest.json)
           printf 'manifest-sha256=%s\n' "$digest" >> "$GITHUB_OUTPUT"

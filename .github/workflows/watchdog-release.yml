@@ -3,6 +3,13 @@ name: Publish watchdog
 
 on:
   workflow_call:
+    inputs:
+      source-directory:
+        type: string
+        default: '.'
+      quality-workflow:
+        type: string
+        default: quality.yml
     secrets:
       IMAGE_BUILD_DISPATCH_TOKEN:
         required: false
@@ -10,27 +17,32 @@ permissions:
   contents: read
 
 jobs:
-  package:
-    uses: ./.github/workflows/watchdog-package.yml
-    with:
-      source-directory: "."
-
   release:
-    needs: package
     runs-on: ubuntu-24.04
     permissions:
+      actions: read
+      pull-requests: read
       contents: write
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        id: qualified
+        with:
+          tag: ${{ github.ref_name }}
+          workflow: ${{ inputs.quality-workflow }}
       - uses: actions/download-artifact@v8
         with:
+          run-id: ${{ steps.qualified.outputs.run-id }}
+          github-token: ${{ github.token }}
           name: watchdog-amd64
           path: release
       - name: Verify and normalize the release inputs
         shell: bash
+        env:
+          SOURCE: ${{ inputs.source-directory }}
         run: |
           set -euo pipefail
           git merge-base --is-ancestor HEAD origin/main
@@ -38,6 +50,13 @@ jobs:
           version="$(dpkg-deb -f "${packages[0]}" Version)"
           upstream="${version%%-*}"
           expected="v${upstream/\~/-}"
+          source_ref=HEAD
+          version_tag=$expected
+          if [[ $SOURCE != . ]]; then
+            [[ $SOURCE == services/watchdog ]]
+            source_ref="HEAD:$SOURCE"
+            expected="watchdog/$expected"
+          fi
           if [[ "$GITHUB_REF_NAME" != "$expected" ]]; then
             printf 'Expected tag %s for Debian version %s\n' "$expected" "$version" >&2
             exit 1
@@ -46,8 +65,8 @@ jobs:
           if [[ "$package" != "${packages[0]}" ]]; then
             mv -- "${packages[0]}" "$package"
           fi
-          name="rpt-advanced-watchdog-${GITHUB_REF_NAME#v}"
-          git archive --output="release/$name.tar.gz" --prefix="$name/" HEAD
+          name="rpt-advanced-watchdog-${version_tag#v}"
+          git archive --output="release/$name.tar.gz" --prefix="$name/" "$source_ref"
       - name: Prepare the SD image release manifest
         id: image-manifest
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main

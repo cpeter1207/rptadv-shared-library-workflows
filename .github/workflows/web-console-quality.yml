@@ -42,11 +42,13 @@ jobs:
       - name: Build, install and smoke-test the console package on native Debian 13
         env:
           ARCH: ${{ matrix.arch }}
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
         run: |
           test "$(dpkg --print-architecture)" = "$ARCH"
           version=$(dpkg-parsechangelog -S Version)
           tag=v$(printf '%s' "$version" | tr '~' '-')
           source_archive="rpt-advanced-console_${tag#v}_source.tar.gz"
+          if [ "$SOURCE_DIRECTORY" = services/web-console ]; then tag="web-console%2F$tag"; fi
           export RPT_CONSOLE_SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$source_archive"
           if [ "$ARCH" = amd64 ]; then
             dpkg-buildpackage --build=full -us -uc
