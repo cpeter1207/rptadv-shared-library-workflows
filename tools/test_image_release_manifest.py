@@ -23,6 +23,15 @@ class ImageManifestTest(unittest.TestCase):
             self.assertTrue(valid_tag(publisher, f"{unit}/v0.1.0"))
         self.assertFalse(valid_tag(publisher, "other/v0.1.0"))
 
+    def test_mixed_service_and_library_tags(self):
+        valid = runpy.run_path(str(SUBJECT))["valid_tag"]
+        for service, library in (("media", "librptadvmedia"), ("api", "librptadvstatus")):
+            repo = f"cpeter1207/rpt-advanced-{service}"
+            self.assertTrue(valid(repo, "v1.0.0"))
+            self.assertTrue(valid(repo, f"{library}/v1.0.0"))
+            self.assertFalse(valid(repo, "librptadvsignaling/v1.0.0"))
+        self.assertFalse(valid("cpeter1207/rpt-advanced-hardware", "v1.0.0"))
+
     def test_real_debian_metadata_and_source_archive(self):
         with tempfile.TemporaryDirectory() as root:
             folder = Path(root)

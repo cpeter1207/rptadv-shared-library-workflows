@@ -25,15 +25,20 @@ def valid_tag(repository, tag):
         "cpeter1207/rpt-advanced-language-packs": (
             "af ca da de en-us es fr hr id it ja ms nb nl nn pt-br pt-pt sv zh-hans zh-hant".split()
         ),
+        "cpeter1207/rpt-advanced-media": ("librptadvmedia", "librptadvmorse", "librptadvtone"),
+        "cpeter1207/rpt-advanced-api": ("librptadvcontrollerapi", "librptadvstatus"),
+        "cpeter1207/rpt-advanced-hardware": ("rptadv-gpio-adapter", "rpt-advanced-gpiod-adapter", "rpt-advanced-hwmon-adapter", "rptadv-hamlib-adapter", "rptadv-portaudio-alsa-adapter", "librptadvsignaling"),
         "cpeter1207/rpt-advanced-DSP": (
             "librptadvctcss librptadvdcs librptadvdtmf librptadvsquelch "
             "rptadv-ffmpeg-adapter rptadv-samplerate-adapter rptadv-rnnoise-adapter".split()
         ),
         "cpeter1207/rpt-advanced-network-services": (
             "asl", "echolink", "phone", "webrtc", "librptadvecholink", "librptadviax2",
-            "rpt-advanced-resolver-adapter", "rptadv-sip-adapter",
+            "rpt-advanced-resolver-adapter", "rptadv-sip-adapter", "rpt-advanced-jitter-adapter",
         ),
     }
+    if repository in {"cpeter1207/rpt-advanced-media", "cpeter1207/rpt-advanced-api"} and "/" not in tag:
+        return TAG.fullmatch(tag)
     if repository in groups:
         component, _, version = tag.partition("/")
         return component in groups[repository] and TAG.fullmatch(version)
