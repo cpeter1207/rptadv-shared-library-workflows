@@ -4,11 +4,15 @@ inputs:
   path:
     description: Service or library directory, or a dot for a standalone checkout
     default: '.'
+  checkout:
+    description: Checked-out repository directory inside the workspace
+    default: '.'
 runs:
   using: composite
   steps:
     - if: inputs.path != '.'
       shell: bash
+      working-directory: ${{ inputs.checkout }}
       env:
         SOURCE_PATH: ${{ inputs.path }}
       run: |
