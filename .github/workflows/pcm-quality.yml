@@ -3,6 +3,10 @@ name: Required quality
 on:
   workflow_call:
     inputs:
+      source-directory:
+        description: Component subtree in the grouped repository
+        type: string
+        default: '.'
       fast_only:
         description: Run only formatting, lint, and static analysis for a push.
         type: boolean
@@ -41,8 +45,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           ref: ${{ inputs.code_ref || github.sha }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        with:
+          path: ${{ inputs.source-directory }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rptadv-shared-library-workflows
@@ -136,8 +144,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: ${{ inputs.source-directory == '.' && 'cpeter1207/rate_adjusting_pcm_ring' || github.repository }}
           ref: ${{ inputs.code_ref || github.sha }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        with:
+          path: ${{ inputs.source-directory }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rptadv-shared-library-workflows

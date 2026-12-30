@@ -2,6 +2,10 @@ name: Shared library quality
 on:
   workflow_call:
     inputs:
+      source-directory:
+        description: Component subtree in the grouped repository
+        type: string
+        default: '.'
       retain_packages:
         description: Preserve the native packages and matching source for release.
         type: boolean
@@ -38,6 +42,11 @@ jobs:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        with:
+          checkout: production
+          path: ${{ inputs.source-directory }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rptadv-shared-library-workflows
@@ -102,6 +111,11 @@ jobs:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        with:
+          checkout: production
+          path: ${{ inputs.source-directory }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rptadv-shared-library-workflows
