@@ -728,8 +728,8 @@ class ReleaseIntake(unittest.TestCase):
             stage.signed_index("amd64", keyring, "invalid")
 
     def test_archive_cli_resolves_and_formats_safe_failures(self):
-        self.repository = "cpeter1207/rpt-advanced-lang-af"
-        release = self.release([self.add_package("rpt-advanced-lang-af", "all")])
+        self.repository = "cpeter1207/rpt-advanced-doc"
+        release = self.release([self.add_package("rpt-advanced-doc", "all")])
         manifest = next(asset for asset in release["assets"]
                         if asset["name"] == "release-manifest.json")
         output = self.directory / "github-output"
