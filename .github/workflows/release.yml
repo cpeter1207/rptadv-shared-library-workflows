@@ -7,6 +7,14 @@ on:
       IMAGE_BUILD_DISPATCH_TOKEN:
         required: false
     inputs:
+      source-directory:
+        description: Git subtree of the independently versioned component
+        type: string
+        default: '.'
+      quality-workflow:
+        description: Component quality workflow that retained its native packages
+        type: string
+        default: quality.yml
       reuse_packages:
         description: Publish the packages retained by the required native quality gate.
         type: boolean
@@ -37,40 +45,61 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        if: inputs.source-directory != '.'
+        id: component
+        with:
+          tag: ${{ inputs.tag }}
+          workflow: ${{ inputs.quality-workflow }}
       - id: quality
         name: Verify immutable tag, merged pull request, and full quality gate
         env:
           GH_TOKEN: ${{ github.token }}
+          SOURCE: ${{ inputs.source-directory }}
+          COMPONENT_RUN: ${{ steps.component.outputs.run-id }}
           REUSE: ${{ inputs.reuse_packages }}
           CODE_REF: ${{ inputs.code_ref }}
           TAG: ${{ inputs.tag }}
         run: |
-          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          version_tag=$TAG
+          prefix=''
+          if [[ $SOURCE != . ]]; then
+            [[ $SOURCE =~ ^(services|components)/[a-z][a-z0-9_-]*(/components/[a-z][a-z0-9_-]*)?$ ]]
+            [[ $TAG == "${SOURCE##*/}/v"* && $REUSE == true && $COMPONENT_RUN =~ ^[0-9]+$ ]]
+            prefix="$SOURCE/"
+            version_tag=${TAG##*/}
+          fi
+          [[ "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
           commit="$(git rev-parse "$CODE_REF^{commit}")"
           test "$commit" = "$(git rev-parse "$TAG^{commit}")"
           git merge-base --is-ancestor "$commit" origin/main
-          pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" \
-            --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number' | head -n1)"
-          test -n "$pr"
-          head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
-          gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" \
-            --jq '.check_runs | any(.name == "quality / Required quality gate" and .conclusion == "success")' | grep -qx true
-          if [[ $REUSE == true ]]; then
-            run=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" --jq '
-              [.check_runs[] | select(.name == "quality / Required quality gate" and .conclusion == "success" and .app.slug == "github-actions")] |
-              sort_by(.completed_at) | last.details_url | capture("/actions/runs/(?<id>[0-9]+)/job/").id')
-            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.conclusion] | join(" ")')" = "$head pull_request success"
-            echo "run=$run" >> "$GITHUB_OUTPUT"
-            echo "tree=$(git rev-parse "$commit^{tree}")" >> "$GITHUB_OUTPUT"
+          if [[ $SOURCE != . ]]; then
+            echo "run=$COMPONENT_RUN" >> "$GITHUB_OUTPUT"
+            echo "tree=$(git rev-parse "$commit:$SOURCE")" >> "$GITHUB_OUTPUT"
+          else
+            pr="$(gh api "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" \
+              --jq '.[] | select(.merged_at != null and .base.ref == "main") | .number' | head -n1)"
+            test -n "$pr"
+            head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
+            gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" \
+              --jq '.check_runs | any(.name == "quality / Required quality gate" and .conclusion == "success")' | grep -qx true
+            if [[ $REUSE == true ]]; then
+              run=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" --jq '
+                [.check_runs[] | select(.name == "quality / Required quality gate" and .conclusion == "success" and .app.slug == "github-actions")] |
+                sort_by(.completed_at) | last.details_url | capture("/actions/runs/(?<id>[0-9]+)/job/").id')
+              test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.conclusion] | join(" ")')" = "$head pull_request success"
+              echo "run=$run" >> "$GITHUB_OUTPUT"
+              echo "tree=$(git rev-parse "$commit^{tree}")" >> "$GITHUB_OUTPUT"
+            fi
           fi
-          version="${TAG#v}"
+          version="${version_tag#v}"
           case "$version" in
             *-*) base="${version%%-*}"; pre="${version#*-}"; upstream="$base~${pre//./}" ;;
             *) upstream="$version" ;;
           esac
           changelog="$(mktemp)"
           trap 'rm -f "$changelog"' EXIT
-          git show "$commit:debian/changelog" > "$changelog"
+          git show "$commit:${prefix}debian/changelog" > "$changelog"
           debian_version="$(dpkg-parsechangelog -l"$changelog" -S Version)"
           test "$upstream" = "${debian_version%-*}"
   binaries:
