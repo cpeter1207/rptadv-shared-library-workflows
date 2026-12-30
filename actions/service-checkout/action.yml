@@ -18,7 +18,9 @@ runs:
       run: |
         set -euo pipefail
         [[ $SOURCE_PATH =~ ^(services|components)/[a-z][a-z0-9_-]*(/components/[a-z][a-z0-9_-]*)?$ ]]
-        test -z "$(git status --porcelain --untracked-files=no)"
+        git config --global --add safe.directory "$PWD"
+        tracked=$(git status --porcelain --untracked-files=no)
+        test -z "$tracked"
         original=$(git rev-parse HEAD)
         tree=$(git rev-parse "$original:$SOURCE_PATH")
         test "$(git cat-file -t "$tree")" = tree
