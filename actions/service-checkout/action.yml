@@ -1,0 +1,25 @@
+name: Select a grouped service checkout
+description: Check out the selected service tree at the workspace root for its existing native checks.
+inputs:
+  path:
+    description: Service or library directory, or a dot for a standalone checkout
+    default: '.'
+runs:
+  using: composite
+  steps:
+    - if: inputs.path != '.'
+      shell: bash
+      env:
+        SOURCE_PATH: ${{ inputs.path }}
+      run: |
+        set -euo pipefail
+        [[ $SOURCE_PATH =~ ^services/[a-z][a-z0-9-]*(/components/[a-z][a-z0-9-]*)?$ ]]
+        test -z "$(git status --porcelain --untracked-files=no)"
+        original=$(git rev-parse HEAD)
+        tree=$(git rev-parse "$original:$SOURCE_PATH")
+        test "$(git cat-file -t "$tree")" = tree
+        date=$(git show -s --format=%cI "$original")
+        commit=$(GIT_AUTHOR_DATE="$date" GIT_COMMITTER_DATE="$date" \
+          git -c user.name=CI -c user.email=ci@localhost commit-tree "$tree" -m "$SOURCE_PATH from $original")
+        git checkout --quiet --detach "$commit"
+        test "$(git rev-parse 'HEAD^{tree}')" = "$tree"
