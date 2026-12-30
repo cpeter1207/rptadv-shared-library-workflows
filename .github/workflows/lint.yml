@@ -98,3 +98,54 @@ jobs:
         with:
           checkout: .
           image: ${{ steps.compiler.outputs.image }}
+
+  produce-package:
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    outputs:
+      tree: ${{ steps.revision.outputs.tree }}
+    steps:
+      - uses: actions/checkout@v7
+      - id: revision
+        run: echo "tree=$(git rev-parse 'HEAD^{tree}')" >> "$GITHUB_OUTPUT"
+      - name: Compile and package once
+        run: |
+          mkdir -p build/debian-source build/probe/DEBIAN build/probe/usr/bin
+          echo 'int main(void) { return 0; }' > build/probe.c
+          cc -o build/probe/usr/bin/rpt-cache-probe build/probe.c
+          printf 'Package: rpt-cache-probe\nVersion: 1.0-1\nArchitecture: %s\nMaintainer: Test <test@example.invalid>\nDescription: native workflow fixture\n' \
+            "$(dpkg --print-architecture)" > build/probe/DEBIAN/control
+          dpkg-deb --root-owner-group --build build/probe build/debian-source
+          tar -C build -czf build/source.tar.gz probe.c
+      - uses: ./actions/retain-debian-build
+        with:
+          checkout: .
+          packages: build/debian-source
+          architecture: ${{ matrix.arch }}
+
+  consume-package:
+    needs: produce-package
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      matrix:
+        include:
+          - {arch: amd64, runner: ubuntu-24.04}
+          - {arch: arm64, runner: ubuntu-24.04-arm}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./actions/restore-debian-build
+        with:
+          run-id: ${{ github.run_id }}
+          tree: ${{ needs.produce-package.outputs.tree }}
+          architecture: ${{ matrix.arch }}
+      - name: Execute the restored native package
+        run: |
+          dpkg-deb -x release/*.deb extracted
+          extracted/usr/bin/rpt-cache-probe
