@@ -2,6 +2,9 @@ name: Promote qualified component
 on:
   workflow_call:
     inputs:
+      standard-debian:
+        type: boolean
+        default: false
       tag:
         description: Existing component tag to promote using the reviewed main-branch publisher
         type: string
@@ -20,6 +23,13 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - uses: actions/checkout@v7
+        if: inputs.standard-debian
+        with:
+          repository: cpeter1207/rptadv-shared-library-workflows
+          ref: 8b7a76be9889cdb49fbd4f8aae0d9af1c216d71d
+          path: component-tools
+          persist-credentials: false
       - name: Select verified source and trusted publishing recipe
         run: |
           [[ $COMPONENT_TAG =~ ^[a-z][a-z0-9-]*/v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
@@ -29,7 +39,7 @@ jobs:
           else
             test "$GITHUB_REF_NAME" = "$COMPONENT_TAG"
           fi
-          cp tools/component-release.sh "$RUNNER_TEMP/stage-component.sh"
+          cp "${{ inputs.standard-debian && 'component-tools/tools/standard-component-release.sh' || 'tools/component-release.sh' }}" "$RUNNER_TEMP/stage-component.sh"
           git checkout --detach "refs/tags/$COMPONENT_TAG"
       - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@25dd4951cf001fc4c72377de43237194ae27521f
         with:
