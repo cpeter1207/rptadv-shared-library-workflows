@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: ${{ startsWith(inputs.target, 'ring') && 'cpeter1207/rate_adjusting_pcm_ring' || (github.repository == 'cpeter1207/librptadvecholink' && github.repository || 'cpeter1207/rpt-advanced-network-services') }}
+          repository: ${{ startsWith(inputs.target, 'ring') && 'cpeter1207/rpt_advanced' || (github.repository == 'cpeter1207/librptadvecholink' && github.repository || 'cpeter1207/rpt-advanced-network-services') }}
           ref: ${{ inputs.code_ref }}
           persist-credentials: false
       - uses: actions/checkout@v7
@@ -112,7 +112,9 @@ jobs:
             fi
           }
           root="$GITHUB_WORKSPACE"
-          if [[ $CHECK_TARGET != ring* && -d "$root/gateways/librptadvecholink" ]]; then
+          if [[ $CHECK_TARGET == ring* && -d "$root/components/rate_adjusting_pcm_ring" ]]; then
+            root="$root/components/rate_adjusting_pcm_ring"
+          elif [[ $CHECK_TARGET != ring* && -d "$root/gateways/librptadvecholink" ]]; then
             root="$root/gateways/librptadvecholink"
           fi
           # Expand the quoted script's variables in the container, not on the host.

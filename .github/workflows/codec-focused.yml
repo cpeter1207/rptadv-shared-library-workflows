@@ -30,7 +30,7 @@ jobs:
           case "$TARGET" in test|abi-check|install-check|package-check|docs|lint|static-analysis|coverage|coverage-foundations|coverage-codecs|coverage-owned-c) ;; *) exit 2 ;; esac
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/${{ inputs.repository }}
+          repository: cpeter1207/${{ inputs.repository == 'librptadviax2' && 'rpt-advanced-network-services' || inputs.repository }}
           ref: ${{ inputs.source_sha }}
           path: production
       - uses: actions/checkout@v7
@@ -42,16 +42,27 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Run requested focused check in freshly pulled image
+      - name: Run the focused check against the selected source revision
+        id: check
         env:
           TARGET: ${{ inputs.target }}
+          COMPONENT: ${{ inputs.repository }}
         run: |
-          sh workflow-tools/tools/run-in-quality-container.sh \
-            ghcr.io/cpeter1207/rptadv-codecs-quality-debian13:latest \
-            "$GITHUB_WORKSPACE/production" make "$TARGET"
+          root=production
+          image=ghcr.io/cpeter1207/rptadv-codecs-quality-debian13:latest
+          if [[ "$COMPONENT" == librptadviax2 ]]; then
+            if [[ -d "$root/gateways/librptadviax2" ]]; then root="$root/gateways/librptadviax2"; fi
+            if [[ "$TARGET" == coverage ]]; then
+              image=iax-quality:local
+              docker build --pull -t "$image" -f "$root/containers/quality.Dockerfile" "$root/containers"
+              export RPTADV_CONTAINER_PULL=0
+            fi
+          fi
+          echo "coverage=$root/build/coverage" >> "$GITHUB_OUTPUT"
+          sh workflow-tools/tools/run-in-quality-container.sh "$image" "$GITHUB_WORKSPACE/$root" make "$TARGET"
       - uses: actions/upload-artifact@v7
         if: always() && startsWith(inputs.target, 'coverage')
         with:
           name: codec-coverage-amd64
-          path: production/build/coverage
+          path: ${{ steps.check.outputs.coverage }}
           if-no-files-found: warn

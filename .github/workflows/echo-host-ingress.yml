@@ -93,7 +93,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rate_adjusting_pcm_ring
+          repository: cpeter1207/rpt_advanced
           ref: ${{ inputs.ring_ref }}
           path: .test-ring
           persist-credentials: false
@@ -165,7 +165,11 @@ jobs:
               install -m 644 .test-usb/rust/product/include/usbradioplus_product.h /usr/include/
               export CARGO_TARGET_DIR=/tmp/echolink-ring-target
               ring_source=$(mktemp -d /tmp/echolink-ring-source.XXXXXX)
-              cp -a .test-ring/. "$ring_source/"
+              ring_root=.test-ring
+              if [ -d "$ring_root/components/rate_adjusting_pcm_ring" ]; then
+                ring_root="$ring_root/components/rate_adjusting_pcm_ring"
+              fi
+              cp -a "$ring_root/." "$ring_source/"
               make -C "$ring_source" all install CARGO="cargo +1.85.0" \
                 PREFIX="$PWD/.test-sdk" LIBDIR="$PWD/.test-sdk/lib"
               cp -a .test-dtmf/usr/lib/x86_64-linux-gnu/librptadvdtmf.so* .test-sdk/lib/
