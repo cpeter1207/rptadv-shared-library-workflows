@@ -1,0 +1,44 @@
+name: Select service and library checks
+on:
+  workflow_call:
+    outputs:
+      service:
+        value: ${{ jobs.scope.outputs.service }}
+      libraries:
+        value: ${{ jobs.scope.outputs.libraries }}
+permissions:
+  contents: read
+jobs:
+  scope:
+    runs-on: ubuntu-24.04
+    outputs:
+      service: ${{ steps.select.outputs.service }}
+      libraries: ${{ steps.select.outputs.libraries }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: select
+        shell: python
+        env:
+          BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          import os
+          import subprocess
+          base = os.environ["BASE"]
+          service = libraries = False
+          if not base or not base.strip("0"):
+              service = libraries = True
+          else:
+              diff = subprocess.check_output(["git", "diff", "--no-renames", "--name-only", "-z", base, "HEAD"])
+              for path in filter(None, diff.split(b"\0")):
+                  if path == b".github/workflows/quality.yml":
+                      service = libraries = True
+                  elif path.startswith(b"components/") or path == b".github/workflows/component-release.yml":
+                      libraries = True
+                  else:
+                      service = True
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"service={str(service).lower()}", file=output)
+              print(f"libraries={str(libraries).lower()}", file=output)

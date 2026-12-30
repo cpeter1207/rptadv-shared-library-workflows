@@ -2,6 +2,9 @@ name: Check one component
 on:
   workflow_call:
     inputs:
+      standard-debian:
+        type: boolean
+        default: false
       component:
         required: true
         type: string
@@ -28,10 +31,17 @@ jobs:
           ref: c903410c09fba6cb32a8a0a646c59ce6f418d1e9
           path: workflow-tools
           persist-credentials: false
+      - uses: actions/checkout@v7
+        if: inputs.standard-debian
+        with:
+          repository: cpeter1207/rptadv-shared-library-workflows
+          ref: 8b7a76be9889cdb49fbd4f8aae0d9af1c216d71d
+          path: component-tools
+          persist-credentials: false
       - id: setup
         env:
           UNIT: ${{ inputs.component }}
-        run: bash tools/component-check.sh setup "$UNIT"
+        run: bash "${{ inputs.standard-debian && 'component-tools/tools/standard-component-check.sh' || 'tools/component-check.sh' }}" setup "$UNIT"
       - id: compiler
         if: ${{ !inputs.catalog }}
         uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@51fd514156d85c7a0f04aaecba42f56f0bfe1d5e
@@ -44,7 +54,7 @@ jobs:
           PHASE: ${{ inputs.phase }}
           ARCH: ${{ inputs.arch }}
           CACHED_QUALITY_IMAGE: ${{ steps.compiler.outputs.image }}
-        run: bash tools/component-check.sh "$PHASE" "$UNIT" "$ARCH"
+        run: bash "${{ inputs.standard-debian && 'component-tools/tools/standard-component-check.sh' || 'tools/component-check.sh' }}" "$PHASE" "$UNIT" "$ARCH"
       - uses: actions/upload-artifact@v7
         if: always() && inputs.phase == 'native' && inputs.arch == 'amd64' && !inputs.catalog
         with:

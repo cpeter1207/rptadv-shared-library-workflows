@@ -2,6 +2,9 @@ name: Qualify changed components
 on:
   workflow_call:
     inputs:
+      standard-debian:
+        type: boolean
+        default: false
       root:
         type: string
         required: true
@@ -62,6 +65,7 @@ jobs:
     with:
       component: ${{ matrix.component }}
       phase: quality
+      standard-debian: ${{ inputs.standard-debian }}
   native:
     needs: [changes, static]
     if: ${{ !cancelled() && needs.changes.result == 'success' && needs.changes.outputs.components != '[]' && (needs.static.result == 'success' || (inputs.catalog && needs.static.result == 'skipped')) }}
@@ -74,5 +78,6 @@ jobs:
     with:
       component: ${{ matrix.component }}
       phase: native
+      standard-debian: ${{ inputs.standard-debian }}
       arch: ${{ matrix.arch }}
       catalog: ${{ inputs.catalog }}
