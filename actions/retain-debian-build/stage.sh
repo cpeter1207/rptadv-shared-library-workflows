@@ -3,8 +3,8 @@ set -euo pipefail
 case "$ARCH" in amd64|arm64) ;; *) exit 1;; esac
 test "$(dpkg --print-architecture)" = "$ARCH"
 tree=$(git -C "$CHECKOUT" rev-parse 'HEAD^{tree}')
-test "$tree" = "$(git -C "$CHECKOUT" rev-parse "$GITHUB_SHA^{tree}")"
 git -C "$CHECKOUT" diff --quiet HEAD --
+source_dir=$(realpath "$CHECKOUT/build")
 stage=$(mktemp -d "$RUNNER_TEMP/verified-debs.XXXXXXXX")
 shopt -s nullglob
 packages=("$PACKAGES"/*.deb)
@@ -17,7 +17,12 @@ for deb in "${packages[@]}"; do
 done
 (
     cd "$stage"
-    sha256sum -- *.deb > SHA256SUMS
+    if [[ $ARCH == amd64 ]]; then
+        sources=("$source_dir"/*.tar.gz)
+        (( ${#sources[@]} == 1 ))
+        cp -- "${sources[0]}" .
+    fi
+    sha256sum -- *.deb *.tar.gz > SHA256SUMS
     printf '%s\n' "$GITHUB_REPOSITORY" "$tree" "$ARCH" "$GITHUB_RUN_ID" > build-origin
 )
 printf 'name=verified-debs-%s-%s\npath=%s\n' "$tree" "$ARCH" "$stage" >> "$GITHUB_OUTPUT"

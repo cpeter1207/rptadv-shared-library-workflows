@@ -7,6 +7,10 @@ on:
       IMAGE_BUILD_DISPATCH_TOKEN:
         required: false
     inputs:
+      reuse_packages:
+        description: Publish the packages retained by the required native quality gate.
+        type: boolean
+        default: false
       native_media:
         type: boolean
         description: Use the source-owned paired media environment on native runners.
@@ -21,12 +25,11 @@ on:
         description: Source-owned package target, including companion artifacts when required.
         type: string
         default: debian-package-check
-permissions:
-  contents: write
-  pull-requests: read
-  checks: read
 jobs:
   revision:
+    outputs:
+      run: ${{ steps.quality.outputs.run }}
+      tree: ${{ steps.quality.outputs.tree }}
     name: Require merged and verified source
     runs-on: ubuntu-24.04
     steps:
@@ -34,9 +37,11 @@ jobs:
         with:
           ref: main
           fetch-depth: 0
-      - name: Verify immutable tag, merged pull request, and full quality gate
+      - id: quality
+        name: Verify immutable tag, merged pull request, and full quality gate
         env:
           GH_TOKEN: ${{ github.token }}
+          REUSE: ${{ inputs.reuse_packages }}
           CODE_REF: ${{ inputs.code_ref }}
           TAG: ${{ inputs.tag }}
         run: |
@@ -50,6 +55,14 @@ jobs:
           head="$(gh pr view "$pr" --json headRefOid --jq .headRefOid)"
           gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" \
             --jq '.check_runs | any(.name == "quality / Required quality gate" and .conclusion == "success")' | grep -qx true
+          if [[ $REUSE == true ]]; then
+            run=$(gh api "repos/$GITHUB_REPOSITORY/commits/$head/check-runs" --jq '
+              [.check_runs[] | select(.name == "quality / Required quality gate" and .conclusion == "success" and .app.slug == "github-actions")] |
+              sort_by(.completed_at) | last.details_url | capture("/actions/runs/(?<id>[0-9]+)/job/").id')
+            test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.conclusion] | join(" ")')" = "$head pull_request success"
+            echo "run=$run" >> "$GITHUB_OUTPUT"
+            echo "tree=$(git rev-parse "$commit^{tree}")" >> "$GITHUB_OUTPUT"
+          fi
           version="${TAG#v}"
           case "$version" in
             *-*) base="${version%%-*}"; pre="${version#*-}"; upstream="$base~${pre//./}" ;;
@@ -76,27 +89,30 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v7
+        if: ${{ !inputs.reuse_packages }}
         with:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
       - uses: actions/checkout@v7
+        if: ${{ !inputs.reuse_packages }}
         with:
           repository: cpeter1207/rpt_advanced-workflows
           ref: ${{ inputs.native_media && 'f57c17cdbc209a55a396b57dcd5cce9c3d84b809' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned release image
-        if: inputs.native_media == false
+        if: inputs.native_media == false && !inputs.reuse_packages
         run: docker build --pull -t shared-quality:local -f production/containers/quality.Dockerfile production/containers
       - name: Prepare signed media providers and both locked Cargo workspaces
-        if: inputs.native_media
+        if: inputs.native_media && !inputs.reuse_packages
         env:
           PUBLIC_MEDIA: ${{ github.repository == 'cpeter1207/rpt-advanced-media' && github.event.repository.visibility == 'public' }}
         run: |
           test "$PUBLIC_MEDIA" = true
           bash workflow-tools/tools/prepare-media-quality-image.sh "$GITHUB_WORKSPACE/production"
       - name: Build release packages and source archive
+        if: ${{ !inputs.reuse_packages }}
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
           TAG: ${{ inputs.tag }}
@@ -110,6 +126,32 @@ jobs:
           mkdir -p release
           cp production/build/debian-source/*.deb release/
           if test "$EXPECTED_ARCH" = amd64; then cp production/build/*.tar.gz release/; fi
+      - name: Fetch the exact packages from the successful native gate
+        if: inputs.reuse_packages
+        uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.revision.outputs.run }}
+          name: verified-debs-${{ needs.revision.outputs.tree }}-${{ matrix.arch }}
+          path: verified
+      - name: Check provenance and stage the retained binaries
+        if: inputs.reuse_packages
+        env:
+          ARCH: ${{ matrix.arch }}
+          TREE: ${{ needs.revision.outputs.tree }}
+          RUN: ${{ needs.revision.outputs.run }}
+        run: |
+          set -euo pipefail
+          cd verified
+          printf '%s\n' "$GITHUB_REPOSITORY" "$TREE" "$ARCH" "$RUN" | cmp - build-origin
+          shopt -s nullglob
+          debs=(*.deb)
+          sources=(*.tar.gz)
+          (( ${#debs[@]} > 0 ))
+          if [[ $ARCH == amd64 ]]; then (( ${#sources[@]} == 1 )); else (( ${#sources[@]} == 0 )); fi
+          sha256sum -- "${debs[@]}" "${sources[@]}" | cmp - SHA256SUMS
+          mkdir ../release
+          cp -- "${debs[@]}" "${sources[@]}" ../release/
       - uses: actions/upload-artifact@v7
         with:
           name: release-debian13-${{ matrix.arch }}
