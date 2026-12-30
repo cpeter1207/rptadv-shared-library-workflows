@@ -37,7 +37,7 @@ set -euo pipefail
 [[ $(dpkg --print-architecture) == amd64 ]]
 mkdir -p /signed/lists
 cd /signed
-repo=https://cpeter1207.github.io/USBRadioPlus
+repo=https://raw.githubusercontent.com/cpeter1207/USBRadioPlus/862fa5f1d360d145af302e3c2d42d956b899eea2
 curl -fsSL --retry 3 "$repo/usbradioplus-archive-keyring.gpg" -o key.gpg
 identity=$(gpg --batch --show-keys --with-colons key.gpg |
     awk -F: '$1=="pub" {p=1} $1=="fpr" && p {print $10; p=0}')
