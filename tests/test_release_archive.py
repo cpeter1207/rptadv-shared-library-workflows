@@ -13,6 +13,7 @@ import unittest
 from functools import partial
 from pathlib import Path
 from unittest.mock import patch
+from urllib.parse import quote
 
 SCRIPT = Path(__file__).resolve().parents[1] / "actions/stage-release-archive/stage.py"
 REPO = "cpeter1207/librptadvctcss"
@@ -40,13 +41,14 @@ class ReleaseIntake(unittest.TestCase):
         self.addCleanup(self.scratch.cleanup)
         self.directory = Path(self.scratch.name)
         self.repository = REPO
+        self.tag = TAG
         self.assets = {}
         self.output = self.directory / "output"
         self.output.mkdir()
 
     @property
     def prefix(self):
-        return f"https://github.com/{self.repository}/releases/download/{TAG}/"
+        return f"https://github.com/{self.repository}/releases/download/{quote(self.tag, safe='')}/"
 
     def module(self):
         self.assertTrue(SCRIPT.is_file(), "the manifest-driven staging entry point is missing")
@@ -86,7 +88,7 @@ class ReleaseIntake(unittest.TestCase):
             source = {"url": self.prefix + "source.tar.gz", "sha256": "0" * 64}
             manifest = {
                 "repository": self.repository,
-                "tag": TAG,
+                "tag": self.tag,
                 "packages": packages,
                 "sources": {self.repository: source},
             }
@@ -94,7 +96,7 @@ class ReleaseIntake(unittest.TestCase):
         return {
             "draft": False,
             "published_at": "2026-12-13T00:00:00Z",
-            "tag_name": TAG,
+            "tag_name": self.tag,
             "assets": [
                 {
                     "name": name,
@@ -203,6 +205,27 @@ class ReleaseIntake(unittest.TestCase):
             request.assert_not_called()
         self.assertEqual(output.read_text(), "legacy=false\n" * 2)
         self.assertEqual([path.name for path in self.output.iterdir()], [f"{name}_9.8.7-1_all.deb"])
+
+    def test_scoped_release_stages_its_own_gateway_only(self):
+        self.repository = "cpeter1207/rpt-advanced-network-services"
+        self.tag = "phone/v9.8.7"
+        phone = self.add_package("rpt-advanced-phone-gateway", "arm64")
+        self.assertTrue(self.run_stage(self.release([phone]), "arm64"))
+        self.assertEqual(len(list(self.output.iterdir())), 1)
+        other = self.add_package("rpt-advanced-webrtc-gateway", "arm64")
+        with self.assertRaisesRegex(ValueError, "publisher"):
+            self.run_stage(self.release([other]), "arm64")
+
+    def test_component_tags_limit_the_package_owner(self):
+        stage = self.module()
+        packs = "cpeter1207/rpt-advanced-language-packs"
+        networks = "cpeter1207/rpt-advanced-network-services"
+        self.assertEqual(stage.component_owner(packs, "fr/v1.0.1"), "cpeter1207/rpt-advanced-lang-fr")
+        self.assertEqual(stage.component_owner(networks, "asl/v1.0.0"), "cpeter1207/rpt-advanced-asl-gateway")
+        for repo, tag in ((packs, "asl/v1.0.0"), (networks, "fr/v1.0.0"), (packs, "v1.0.0"),
+                          (packs, "fr/bad/v1.0.1"), (REPO, "fr/v1.0.0")):
+            with self.subTest(repo=repo, tag=tag), self.assertRaises(ValueError):
+                stage.component_owner(repo, tag)
 
     def test_spanish_release_stages_only_its_portable_catalog(self):
         self.assert_translated_release_stages_only_its_portable_catalog(

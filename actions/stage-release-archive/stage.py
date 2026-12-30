@@ -10,6 +10,7 @@ import subprocess
 import tempfile
 from collections import defaultdict
 from pathlib import Path
+from urllib.parse import quote
 
 # Each new publisher owns only its named Debian packages. Enforce the reverse
 # mapping as well, including architecture-specific assets outside the image manifest.
@@ -98,6 +99,16 @@ PUBLISHERS = frozenset(f"cpeter1207/{name}" for name in (
     "librptadvdtmf", "librptadvecholink", "librptadviax2", "librptadvremote", "librptadvschedule",
     "librptadvtone", "librptadvmorse", "librptadvtemplate",
 )) | COMPONENTS.keys()
+GROUPS = {
+    "cpeter1207/rpt-advanced-language-packs": {
+        repo.split("-lang-")[1]: repo for repo in COMPONENTS if "-lang-" in repo
+    },
+    "cpeter1207/rpt-advanced-network-services": {
+        name: f"cpeter1207/rpt-advanced-{name}-gateway"
+        for name in ("asl", "echolink", "phone", "webrtc")
+    },
+}
+PUBLISHERS = PUBLISHERS | GROUPS.keys()
 MANIFEST = "release-manifest.json"
 TAG = re.compile(r"v[0-9]+\.[0-9]+\.[0-9]+(?:-[A-Za-z0-9.]+)?")
 SHA256 = re.compile(r"[a-f0-9]{64}")
@@ -110,6 +121,16 @@ LEGACY_ASL = {"usbradioplus-asl3105", "usbradioplus-asl3105-dbgsym"}
 def require(condition, message):
     if not condition:
         raise ValueError(message)
+
+
+def component_owner(repository, tag):
+    if repository in GROUPS:
+        component, _, version = tag.partition("/")
+        require(component in GROUPS[repository] and TAG.fullmatch(version),
+                "Invalid approved release identity")
+        return GROUPS[repository][component]
+    require(repository in PUBLISHERS and TAG.fullmatch(tag), "Invalid approved release identity")
+    return repository
 
 
 def download(url, target):
@@ -126,7 +147,7 @@ def sha256(path):
 
 def asset_digest(asset, prefix):
     name = asset["name"]
-    require(asset["browser_download_url"] == prefix + name, f"Invalid release URL for {name}")
+    require(asset["browser_download_url"] in (prefix + name, prefix.replace("%2F", "/") + name), f"Invalid release URL for {name}")
     digest = asset["digest"].removeprefix("sha256:")
     require(asset["digest"] == f"sha256:{digest}" and SHA256.fullmatch(digest),
             f"Missing GitHub SHA-256 for {name}")
@@ -174,16 +195,16 @@ def already_indexed(index, package, architecture, version, digest):
 def stage_release(repository, release, architecture, output, index, fetch=download, *, pinned_digest=None):
     """Return false only when an approved historical release has no manifest."""
     tag = release["tag_name"]
-    require(repository in PUBLISHERS and TAG.fullmatch(tag), "Invalid approved release identity")
+    owner = component_owner(repository, tag)
     require(not release["draft"] and release["published_at"], f"Unpublished release: {repository}/{tag}")
-    prefix = f"https://github.com/{repository}/releases/download/{tag}/"
+    prefix = f"https://github.com/{repository}/releases/download/{quote(tag, safe='')}/"
     assets = {asset["name"]: asset for asset in release["assets"]}
     require(len(assets) == len(release["assets"]), f"Duplicate GitHub assets for {repository}/{tag}")
     if pinned_digest is not None:
         require(assets.get(MANIFEST, {}).get("digest") == pinned_digest,
                 f"Published manifest changed during reconciliation: {repository}/{tag}")
     if MANIFEST not in assets:
-        require(repository not in COMPONENTS, f"{repository} requires a release manifest")
+        require(owner not in COMPONENTS, f"{repository} requires a release manifest")
         return False
     with tempfile.TemporaryDirectory(dir=output) as work:
         temporary = Path(work)
@@ -235,8 +256,8 @@ def stage_release(repository, release, architecture, output, index, fetch=downlo
                 selected[name] = (package, arch, version)
         ready = []
         for name, (package, arch, version) in selected.items():
-            if repository in COMPONENTS or package in OWNERS:
-                require(OWNERS.get(package) == repository and arch in COMPONENTS[repository][1],
+            if owner in COMPONENTS or package in OWNERS:
+                require(OWNERS.get(package) == owner and arch in COMPONENTS[owner][1],
                         f"Unapproved publisher or architecture for {name}")
             asset = assets[name]
             digest = asset_digest(asset, prefix)
@@ -305,23 +326,36 @@ def resolve_cohort():
     cohort = {}
     for approved in sorted(PUBLISHERS):
         rows = api(f"repos/{approved}/releases?per_page=30")
+        if approved in GROUPS:
+            page = 1
+            batch = rows
+            while len(batch) == 30:
+                page += 1
+                batch = api(f"repos/{approved}/releases?per_page=30&page={page}")
+                rows = rows + batch
         eligible = [row for row in rows if not row["draft"] and row["published_at"]
                     and any(asset["name"] == MANIFEST for asset in row["assets"])]
         if not eligible:
             print(f"No public package manifest yet for {approved}; skipping publisher")
             continue
-        release = max(eligible, key=lambda row: row["published_at"])
-        tag = release["tag_name"]
-        require(TAG.fullmatch(tag), f"Invalid published tag for {approved}")
-        asset = next(item for item in release["assets"] if item["name"] == MANIFEST)
-        asset_digest(asset, f"https://github.com/{approved}/releases/download/{tag}/")
-        cohort[approved] = {"tag": tag, "manifest_digest": asset["digest"]}
+        for release in sorted(eligible, key=lambda row: row["published_at"], reverse=True):
+            tag = release["tag_name"]
+            owner = component_owner(approved, tag)
+            key = f"{approved}/{tag.split('/')[0]}" if approved in GROUPS else approved
+            if key in cohort:
+                continue
+            asset = next(item for item in release["assets"] if item["name"] == MANIFEST)
+            asset_digest(asset, f"https://github.com/{approved}/releases/download/{quote(tag, safe='')}/")
+            cohort[key] = {"tag": tag, "manifest_digest": asset["digest"]}
+            if owner == approved:
+                break
     return cohort
 
 
 def exact_release(repository, tag):
-    require(repository in PUBLISHERS and TAG.fullmatch(tag), "Unapproved repository or tag")
-    release = api(f"repos/{repository}/releases/tags/{tag}")
+    require(repository in PUBLISHERS, "Unapproved repository or tag")
+    component_owner(repository, tag)
+    release = api(f"repos/{repository}/releases/tags/{quote(tag, safe='')}")
     require(release["tag_name"] == tag, "GitHub returned a different release tag")
     return release
 
@@ -371,9 +405,10 @@ def main():
         action_output("cohort", json.dumps(cohort, separators=(",", ":")))
         return
     if args.cohort:
+        grouped_keys = {f"{repo}/{unit}" for repo, units in GROUPS.items() for unit in units}
         cohort = json.loads(args.cohort)
         require(not args.repository and not args.tag and isinstance(cohort, dict)
-                and set(cohort) <= PUBLISHERS,
+                and all(key in PUBLISHERS or key in grouped_keys for key in cohort),
                 "Invalid pinned reconciliation cohort")
     else:
         require(args.repository and args.tag, "A release requires both publisher and tag")
@@ -381,7 +416,10 @@ def main():
     index = signed_index(args.architecture, args.keyring.resolve(), args.fingerprint)
     args.output.mkdir(parents=True, exist_ok=True)
     legacy = False
-    for repository, pinned in cohort.items():
+    for key, pinned in cohort.items():
+        repository = "/".join(key.split("/")[:2]) if args.cohort else key
+        if args.cohort and repository in GROUPS:
+            require(key == f"{repository}/{pinned['tag'].split('/')[0]}", "Mismatched pinned component")
         release = exact_release(repository, pinned["tag"])
         legacy = not stage_release(repository, release, args.architecture, args.output, index,
                                    pinned_digest=pinned["manifest_digest"] if args.cohort else None)
