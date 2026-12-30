@@ -36,6 +36,10 @@ done
 systemctl start dbus.service
 test -S /run/dbus/system_bus_socket
 systemctl is-active --quiet dbus.service
+# The external ASL worker requires the controller's resolver DSO in this offline guest.
+resolver=(/fixture/managed-sdk-compat/librptadv-resolver-adapter1_*.deb)
+[[ ${#resolver[@]} == 1 && $(dpkg-deb -f "${resolver[0]}" Package) == librptadv-resolver-adapter1 ]]
+dpkg -i "${resolver[0]}"
 # Align stale development package pins in the disposable sibling, without
 # changing the original controller's mandatory 34-archive transaction.
 echo MANAGED_STAGE_SDK_COMPAT

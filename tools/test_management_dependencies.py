@@ -255,6 +255,8 @@ gh() {
         self.echo_packages()
         self.fixture(PRODUCT, "1.0.0-1")
         lib = f"usr/lib/{self.triplet}"
+        self.paths["librptadv-resolver-adapter1"] = f"{lib}/rpt_advanced/librptadv_resolver_adapter.so.1"
+        self.fixture("librptadv-resolver-adapter1", "0.1.0~alpha37-1")
         extra = {
             "librptadvmedia-dev": "usr/include/rptadvmedia/rptadvmedia.h",
             "librptadv-sip-adapter2": f"{lib}/librptadv_sip_adapter.so.2",
@@ -290,7 +292,7 @@ gh() {
     def test_managed_reviews_require_separate_signed_worker_and_gateway_sets(self):
         result = self.download(control=self.managed_inputs(), api_fixture=True, jitter=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 3)):
+        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 4)):
             directory = self.output / group
             self.assertEqual(len(list(directory.glob("*.deb"))), count)
             manifest = (directory / "SHA256SUMS").read_text().splitlines()
