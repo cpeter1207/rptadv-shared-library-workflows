@@ -1,0 +1,23 @@
+name: Stage the versioned data package for its native checks
+description: Build once from the selected component and pass the exact Debian file to its upgrade test.
+inputs:
+  package:
+    required: true
+    description: Debian package name
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      env:
+        PACKAGE: ${{ inputs.package }}
+      run: |
+        set -euo pipefail
+        version=$(cat VERSION)
+        [[ $version =~ ^[0-9]+\.[0-9]+\.[0-9]+-[0-9]+$ ]]
+        export SOURCE_DATE_EPOCH=$(git -c safe.directory="$PWD" show -s --format=%ct HEAD)
+        bash build-package.sh "$version" qualified
+        deb="qualified/${PACKAGE}_${version}_all.deb"
+        test "$(dpkg-deb -f "$deb" Package)" = "$PACKAGE"
+        test "$(dpkg-deb -f "$deb" Version)" = "$version"
+        test "$(dpkg-deb -f "$deb" Architecture)" = all
+        echo "QUALIFIED_DEB=$PWD/$deb" >> "$GITHUB_ENV"

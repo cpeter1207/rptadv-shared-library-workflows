@@ -4,6 +4,9 @@ inputs:
   tag:
     required: true
     description: Existing release tag
+  workflow:
+    description: Quality workflow that verified this independently releasable component
+    default: quality.yml
 outputs:
   run-id:
     description: Qualified run ID
@@ -19,4 +22,5 @@ runs:
       env:
         GH_TOKEN: ${{ github.token }}
         TAG: ${{ inputs.tag }}
+        WORKFLOW: ${{ inputs.workflow }}
       run: bash "$GITHUB_ACTION_PATH/resolve.sh"

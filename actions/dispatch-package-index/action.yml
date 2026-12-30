@@ -43,7 +43,16 @@ runs:
           cpeter1207/rptadv-codec-adapters) ;;
           *) echo "Unapproved package source: $PACKAGE_REPOSITORY" >&2; exit 2 ;;
         esac
-        [[ "$PACKAGE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+        version_tag=$PACKAGE_TAG
+        if [[ $PACKAGE_REPOSITORY == cpeter1207/rpt_advanced && $PACKAGE_TAG == */* ]]; then
+          case "${PACKAGE_TAG%/*}" in
+            api|management|watchdog|web-console|librptadvschedule|librptadvtemplate|rate_adjusting_pcm_ring|\
+            librptadvcontrollerapi|librptadvstatus|rpt-advanced-doc|rpt-advanced-defaults) ;;
+            *) exit 2 ;;
+          esac
+          version_tag=${PACKAGE_TAG##*/}
+        fi
+        [[ "$version_tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
         SAMPLERATE_ADAPTER_TAG=${SAMPLERATE_ADAPTER_TAG#rptadv-samplerate-adapter/}
         if [[ -n "$SAMPLERATE_ADAPTER_TAG" ]]; then
           [[ "$SAMPLERATE_ADAPTER_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]

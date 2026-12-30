@@ -22,12 +22,16 @@ def digest(path):
 
 def valid_tag(repository, tag):
     groups = {
+        "cpeter1207/rpt_advanced": (
+            "api management watchdog web-console rate_adjusting_pcm_ring librptadvschedule librptadvtemplate "
+            "librptadvcontrollerapi librptadvstatus rpt-advanced-defaults rpt-advanced-doc".split()
+        ),
         "cpeter1207/rpt-advanced-language-packs": (
             "af ca da de en-us es fr hr id it ja ms nb nl nn pt-br pt-pt sv zh-hans zh-hant".split()
         ),
         "cpeter1207/rpt-advanced-media": ("librptadvmedia", "librptadvmorse", "librptadvtone"),
         "cpeter1207/rpt-advanced-api": ("librptadvcontrollerapi", "librptadvstatus"),
-        "cpeter1207/rpt-advanced-hardware": ("rptadv-gpio-adapter", "rpt-advanced-gpiod-adapter", "rpt-advanced-hwmon-adapter", "rptadv-hamlib-adapter", "rptadv-portaudio-alsa-adapter", "librptadvsignaling"),
+        "cpeter1207/rpt-advanced-hardware": ("rptadv-gpio-adapter", "rpt-advanced-gpiod-adapter", "rpt-advanced-hwmon-adapter", "rptadv-hamlib-adapter", "rptadv-portaudio-alsa-adapter", "librptadvsignaling", "librptadvradio", "librptadvremote"),
         "cpeter1207/rpt-advanced-DSP": (
             "librptadvctcss librptadvdcs librptadvdtmf librptadvsquelch "
             "rptadv-ffmpeg-adapter rptadv-samplerate-adapter rptadv-rnnoise-adapter".split()
@@ -37,7 +41,7 @@ def valid_tag(repository, tag):
             "rpt-advanced-resolver-adapter", "rptadv-sip-adapter", "rpt-advanced-jitter-adapter",
         ),
     }
-    if repository in {"cpeter1207/rpt-advanced-media", "cpeter1207/rpt-advanced-api"} and "/" not in tag:
+    if repository in {"cpeter1207/rpt_advanced", "cpeter1207/rpt-advanced-media", "cpeter1207/rpt-advanced-api"} and "/" not in tag:
         return TAG.fullmatch(tag)
     if repository in groups:
         component, _, version = tag.partition("/")

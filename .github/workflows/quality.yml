@@ -2,6 +2,10 @@ name: Shared library quality
 on:
   workflow_call:
     inputs:
+      source-directory:
+        description: Component subtree in the grouped repository
+        type: string
+        default: '.'
       retain_packages:
         description: Preserve the native packages and matching source for release.
         type: boolean
@@ -38,10 +42,15 @@ jobs:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
+        if: inputs.source-directory != '.'
+        with:
+          checkout: production
+          path: ${{ inputs.source-directory }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rptadv-shared-library-workflows
-          ref: ${{ inputs.native_media && 'a0d5508958ecfcf2e2003d71d35000a77d1a465b' || 'main' }}
+          ref: ${{ inputs.native_media && '13a46e286d3a014c9473d9292d33155f156fdbe7' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned Debian 13 quality image
@@ -102,10 +111,15 @@ jobs:
           ref: ${{ inputs.code_ref }}
           path: production
           persist-credentials: ${{ !inputs.native_media }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
+        if: inputs.source-directory != '.'
+        with:
+          checkout: production
+          path: ${{ inputs.source-directory }}
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rptadv-shared-library-workflows
-          ref: ${{ inputs.native_media && 'a0d5508958ecfcf2e2003d71d35000a77d1a465b' || 'main' }}
+          ref: ${{ inputs.native_media && '13a46e286d3a014c9473d9292d33155f156fdbe7' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
       - name: Build source-owned native quality image

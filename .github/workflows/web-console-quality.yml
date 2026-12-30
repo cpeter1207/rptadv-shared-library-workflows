@@ -36,17 +36,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@1057da7cbc9885fc5b0d55c9cee1cea40876c5ff
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - name: Build, install and smoke-test the console package on native Debian 13
         env:
           ARCH: ${{ matrix.arch }}
+          SOURCE_DIRECTORY: ${{ inputs.source-directory }}
         run: |
           test "$(dpkg --print-architecture)" = "$ARCH"
           version=$(dpkg-parsechangelog -S Version)
           tag=v$(printf '%s' "$version" | tr '~' '-')
           source_archive="rpt-advanced-console_${tag#v}_source.tar.gz"
+          if [ "$SOURCE_DIRECTORY" = services/web-console ]; then tag="web-console%2F$tag"; fi
           export RPT_CONSOLE_SOURCE_URL="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$tag/$source_archive"
           if [ "$ARCH" = amd64 ]; then
             dpkg-buildpackage --build=full -us -uc
@@ -93,10 +95,13 @@ jobs:
         username: ${{ github.actor }}
         password: ${{ secrets.GITHUB_TOKEN }}
     steps:
+      - name: Install Git for the grouped checkout
+        if: inputs.source-directory != '.'
+        run: apt-get update && apt-get install -y --no-install-recommends git
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@1057da7cbc9885fc5b0d55c9cee1cea40876c5ff
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - name: Exercise browser workflows on Debian 13 amd64
@@ -136,10 +141,13 @@ jobs:
         run: |
           test "$SOURCE" = success
           if [ "$SHARDED" = true ]; then test "$SHARDS" = success; fi
+      - name: Install Git for the grouped checkout
+        if: inputs.source-directory != '.'
+        run: apt-get update && apt-get install -y --no-install-recommends git
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@1057da7cbc9885fc5b0d55c9cee1cea40876c5ff
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - name: Measure combined production coverage on Debian 13 amd64

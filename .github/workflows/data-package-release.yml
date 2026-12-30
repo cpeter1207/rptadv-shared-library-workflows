@@ -1,0 +1,82 @@
+name: Publish a qualified controller data package
+on:
+  workflow_call:
+    inputs:
+      package:
+        type: string
+        required: true
+      quality-workflow:
+        type: string
+        required: true
+    secrets:
+      APT_INDEX_DISPATCH_TOKEN:
+        required: false
+      IMAGE_BUILD_DISPATCH_TOKEN:
+        required: false
+permissions:
+  contents: write
+  pull-requests: read
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: qualified
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@e3d7eeaf9b683baf829ffdde7ea4f15e9c549982
+        with:
+          tag: ${{ github.ref_name }}
+          workflow: ${{ inputs.quality-workflow }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: verified-${{ inputs.package }}-*
+          path: verified
+          run-id: ${{ steps.qualified.outputs.run-id }}
+          github-token: ${{ github.token }}
+      - name: Match both tested packages and archive their exact source
+        env:
+          PACKAGE: ${{ inputs.package }}
+        run: |
+          set -euo pipefail
+          case "$PACKAGE" in rpt-advanced-defaults|rpt-advanced-doc) ;; *) exit 1 ;; esac
+          version=$(cat "components/$PACKAGE/VERSION")
+          upstream=${version%-*}
+          test "$GITHUB_REF_NAME" = "$PACKAGE/v$upstream"
+          name="${PACKAGE}_${version}_all.deb"
+          archive="verified/verified-$PACKAGE-X64/$name"
+          cmp "$archive" "verified/verified-$PACKAGE-ARM64/$name"
+          test "$(dpkg-deb -f "$archive" Package)" = "$PACKAGE"
+          test "$(dpkg-deb -f "$archive" Version)" = "$version"
+          test "$(dpkg-deb -f "$archive" Architecture)" = all
+          mkdir release
+          cp "$archive" release/
+          git archive --output="release/$PACKAGE-$upstream.tar.gz" --prefix="$PACKAGE-$upstream/" "HEAD:components/$PACKAGE"
+      - id: manifest
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
+        with:
+          asset-directory: release
+          repository: ${{ github.repository }}
+          tag: ${{ github.ref_name }}
+      - name: Publish qualified assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          (cd release && sha256sum -- *.deb *.tar.gz release-manifest.json > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes release/*
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
+        env:
+          INDEX_TOKEN: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+        if: env.INDEX_TOKEN != ''
+        with:
+          package-repository: ${{ github.repository }}
+          package-tag: ${{ github.ref_name }}
+          token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
+        with:
+          repository: ${{ github.repository }}
+          tag: ${{ github.ref_name }}
+          manifest-sha256: ${{ steps.manifest.outputs.manifest-sha256 }}
+          token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}

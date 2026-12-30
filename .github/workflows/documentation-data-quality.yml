@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@f7ca8870d69ed874dd3e208042ca3434a4d5c332
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - run: shellcheck build-package.sh tests/transition.sh
@@ -37,7 +37,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@f7ca8870d69ed874dd3e208042ca3434a4d5c332
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - name: Render, verify and exercise the data package
@@ -50,5 +50,17 @@ jobs:
           test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
           apt-get update
           apt-get install -y --no-install-recommends python3 pandoc mandoc groff-base bsdextrautils
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/stage-data-package@18aaa755ee7bfc80274ba6348da7b6241a7469d3
+        if: inputs.source-directory != '.'
+        with:
+          package: rpt-advanced-doc
+      - shell: bash
+        run: |
           python3 -B -m unittest discover -s tests -p 'test_package.py' -v
           bash tests/transition.sh
+      - uses: actions/upload-artifact@v7
+        if: inputs.source-directory != '.'
+        with:
+          name: verified-rpt-advanced-doc-${{ runner.arch }}
+          path: qualified/*.deb
+          if-no-files-found: error

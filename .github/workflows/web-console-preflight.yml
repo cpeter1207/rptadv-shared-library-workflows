@@ -15,7 +15,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@1057da7cbc9885fc5b0d55c9cee1cea40876c5ff
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@da525621475985d4bd0351dd6c5dcf9887c1cf89
         with:
           path: ${{ inputs.source-directory }}
       - uses: actions/setup-node@v6
