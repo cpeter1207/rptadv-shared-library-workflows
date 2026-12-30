@@ -646,11 +646,11 @@ sleep() { :; }
     def test_installs_the_adapter_release_required_by_usbradioplus(self):
         source = (ROOT / "actions/install-shared-dependencies/action.yml").read_text()
         self.assertIn(
-            "queue_release rptadv-portaudio-alsa-adapter v0.2.0-alpha.5",
+            "queue_release rptadv-portaudio-alsa-adapter v0.2.0-alpha6",
             source,
         )
         self.assertIn(
-            "queue_release rptadv-gpio-adapter v0.1.0-alpha.5",
+            "queue_release rptadv-gpio-adapter v0.1.0-alpha6",
             source,
         )
 
@@ -687,15 +687,15 @@ sleep() { :; }
                 "librptadvradio v0.1.0-alpha.15 librptadvradio5 librptadvradio-dev",
                 "rptadv-samplerate-adapter v0.2.0-alpha.4 librptadv-samplerate-adapter2 librptadv-samplerate-adapter-dev",
                 "rptadv-ffmpeg-adapter v0.1.0-alpha.4 librptadv-ffmpeg-adapter1 librptadv-ffmpeg-adapter-dev",
-                "rptadv-portaudio-alsa-adapter v0.2.0-alpha.5 librptadv-portaudio-alsa-adapter2 librptadv-portaudio-alsa-adapter-dev",
-                "rptadv-gpio-adapter v0.1.0-alpha.5 librptadv-gpio-adapter1 librptadv-gpio-adapter-dev",
+                "rptadv-portaudio-alsa-adapter v0.2.0-alpha6 librptadv-portaudio-alsa-adapter2 librptadv-portaudio-alsa-adapter-dev",
+                "rptadv-gpio-adapter v0.1.0-alpha6 librptadv-gpio-adapter1 librptadv-gpio-adapter-dev",
                 "rptadv-rnnoise-adapter v0.1.0-alpha.3 librptadv-rnnoise-adapter1 librptadv-rnnoise-adapter-dev librnnoise0 librnnoise-dev",
                 "librptadvsquelch v0.1.0-alpha.3 librptadvsquelch2 librptadvsquelch-dev",
                 "librptadvctcss v0.1.0-alpha.3 librptadvctcss2 librptadvctcss-dev",
                 "librptadvdcs v0.1.0-alpha.2 librptadvdcs1 librptadvdcs-dev",
-                "librptadvsignaling v0.1.0-alpha.2 librptadvsignaling1 librptadvsignaling-dev",
+                "librptadvsignaling v0.1.0-alpha2 librptadvsignaling1 librptadvsignaling-dev",
                 "librptadvremote v0.1.0-alpha.1 librptadvremote1 librptadvremote-dev",
-                "rptadv-hamlib-adapter v0.1.0-alpha.1 librptadv-hamlib-adapter1 librptadv-hamlib-adapter-dev",
+                "rptadv-hamlib-adapter v0.1.0-alpha3 librptadv-hamlib-adapter1 librptadv-hamlib-adapter-dev",
             ]
             self.assertCountEqual(log.read_text().splitlines(), expected)
             log.unlink()

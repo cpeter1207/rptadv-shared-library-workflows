@@ -79,6 +79,9 @@ runs:
               librptadvsquelch|librptadvctcss|librptadvdcs|rptadv-samplerate-adapter|rptadv-ffmpeg-adapter|rptadv-rnnoise-adapter)
                 tag="$repository%2F${tag##*/}"
                 repository=rpt-advanced-DSP ;;
+              rptadv-gpio-adapter|rptadv-portaudio-alsa-adapter|rptadv-hamlib-adapter|librptadvsignaling)
+                tag="$repository%2F$tag"
+                repository=rpt-advanced-hardware ;;
             esac
           fi
           metadata=$(gh api "repos/cpeter1207/$repository/releases/tags/$tag")
@@ -124,18 +127,18 @@ runs:
             librptadv-samplerate-adapter2 librptadv-samplerate-adapter-dev
           queue_release rptadv-ffmpeg-adapter v0.1.0-alpha.4 \
             librptadv-ffmpeg-adapter1 librptadv-ffmpeg-adapter-dev
-          queue_release rptadv-portaudio-alsa-adapter v0.2.0-alpha.5 \
+          queue_release rptadv-portaudio-alsa-adapter v0.2.0-alpha6 \
             librptadv-portaudio-alsa-adapter2 librptadv-portaudio-alsa-adapter-dev
-          queue_release rptadv-gpio-adapter v0.1.0-alpha.5 \
+          queue_release rptadv-gpio-adapter v0.1.0-alpha6 \
             librptadv-gpio-adapter1 librptadv-gpio-adapter-dev
           queue_release rptadv-rnnoise-adapter v0.1.0-alpha.3 \
             librptadv-rnnoise-adapter1 librptadv-rnnoise-adapter-dev librnnoise0 librnnoise-dev
           queue_release librptadvsquelch v0.1.0-alpha.3 librptadvsquelch2 librptadvsquelch-dev
           queue_release librptadvctcss v0.1.0-alpha.3 librptadvctcss2 librptadvctcss-dev
           queue_release librptadvdcs v0.1.0-alpha.2 librptadvdcs1 librptadvdcs-dev
-          queue_release librptadvsignaling v0.1.0-alpha.2 librptadvsignaling1 librptadvsignaling-dev
+          queue_release librptadvsignaling v0.1.0-alpha2 librptadvsignaling1 librptadvsignaling-dev
           queue_release librptadvremote v0.1.0-alpha.1 librptadvremote1 librptadvremote-dev
-          queue_release rptadv-hamlib-adapter v0.1.0-alpha.1 \
+          queue_release rptadv-hamlib-adapter v0.1.0-alpha3 \
             librptadv-hamlib-adapter1 librptadv-hamlib-adapter-dev
           for pid in "${pids[@]}"; do
             wait "$pid" || download_failed=1
