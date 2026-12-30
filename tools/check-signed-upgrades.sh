@@ -24,13 +24,24 @@ declare -A baseline_versions
 use_snapshot "$BASELINE"
 for row in "${rows[@]}"; do
     read -r version runtime sdk extra <<< "$row"
-    [[ -z $extra && $version =~ ^[0-9][a-zA-Z0-9.+:~-]*$ && $runtime =~ ^lib[a-z0-9.+-]+$ && $sdk =~ ^lib[a-z0-9.+-]+-dev$ ]]
+    [[ -z $extra && $version =~ ^[0-9][a-zA-Z0-9.+:~-]*$ ]]
+    if [[ -n $sdk ]]; then
+        [[ $runtime =~ ^lib[a-z0-9.+-]+$ && $sdk =~ ^lib[a-z0-9.+-]+-dev$ ]]
+    else
+        case "$runtime" in
+            rpt-advanced-api|rpt-advanced-management|rpt-advanced-watchdog|rpt-advanced-console|rpt-advanced-defaults|rpt-advanced-doc) ;;
+            *) echo "Unrecognized standalone package: $runtime" >&2; exit 1 ;;
+        esac
+    fi
     old=$(apt-cache madison "$runtime" | awk 'NR==1{print $3}')
     if [[ -n $old ]]; then
         dpkg --compare-versions "$version" gt "$old"
-        apt-get install -y --no-install-recommends "$runtime=$old" "$sdk=$old"
+        selected=("$runtime=$old")
+        if [[ -n $sdk ]]; then selected+=("$sdk=$old"); fi
+        apt-get install -y --no-install-recommends "${selected[@]}"
         baseline_versions[$runtime]=$old
     else
+        test -n "$sdk" || { echo "Missing standalone upgrade baseline: $runtime" >&2; exit 1; }
         test -z "$(apt-cache madison "$sdk")"
     fi
 done
@@ -45,10 +56,12 @@ for row in "${rows[@]}"; do
         test "$(version_of "$runtime")" = "${baseline_versions[$runtime]}"
     fi
     snapshot "$runtime" "$sdk" > /tmp/rpt-before
-    apt-get install -y --no-install-recommends "$runtime=$version" "$sdk=$version"
+    selected=("$runtime=$version")
+    if [[ -n $sdk ]]; then selected+=("$sdk=$version"); fi
+    apt-get install -y --no-install-recommends "${selected[@]}"
     apt-get check
     test "$(version_of "$runtime")" = "$version"
-    test "$(version_of "$sdk")" = "$version"
+    if [[ -n $sdk ]]; then test "$(version_of "$sdk")" = "$version"; fi
     snapshot "$runtime" "$sdk" > /tmp/rpt-after
     diff -u /tmp/rpt-before /tmp/rpt-after
     printf '%s %s: %s -> %s; all other installed packages unchanged\n' "$EXPECTED_ARCH" "$runtime" "${baseline_versions[$runtime]:-first installation}" "$version"
