@@ -9,7 +9,7 @@ import unittest
 
 
 REPREPRO = shutil.which("reprepro")
-WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/packages.yml"
+WORKFLOW = Path(__file__).resolve().parents[2] / ".github/workflows/radio-usb-packages.yml"
 
 
 @unittest.skipUnless(REPREPRO, "reprepro is needed for the archive integration fixture")

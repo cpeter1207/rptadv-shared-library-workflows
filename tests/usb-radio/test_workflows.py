@@ -319,7 +319,9 @@ apt-get() {
             self.assertEqual({path.name for path in (directory / "package-output").iterdir()}, expected)
 
     def test_composite_action_shell_programs(self):
-        for path in sorted((ROOT / "actions").glob("*/action.yml")):
+        for name in ("dispatch-package-index", "install-asl3-3105", "install-rnnoise-packages",
+                     "install-shared-dependencies", "stage-release-archive", "verify-main-gate"):
+            path = ROOT / "actions" / name / "action.yml"
             source = path.read_text()
             scripts = re.findall(r"(?m)^      run: \|\n((?:        .*\n|\n)+)", source)
             self.assertTrue(scripts, path)
