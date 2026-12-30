@@ -396,8 +396,10 @@ runs:
             )
             (
                 cd "$temporary/managed-sdk-compat"
-                signed_download librptadv-codec-dev librptadv-iax2-client-dev
-                seal 2
+                signed_download librptadv-codec-dev librptadv-iax2-client-dev librptadv-product3
+                seal 3
+                jitter=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-jitter-adapter1_*.deb Version)
+                verify_native librptadv-product3 eq "$jitter" "usr/lib/$multiarch/rpt_advanced/librptadv_product.so.3"
                 codec=$(dpkg-deb -f librptadv-codec-dev_*.deb Version)
                 iax=$(dpkg-deb -f librptadv-iax2-client-dev_*.deb Version)
                 for role in g711 pcm gsm opus speex spandsp bcg729 ilbc dialogic ffmpeg; do

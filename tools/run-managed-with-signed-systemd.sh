@@ -39,12 +39,18 @@ systemctl is-active --quiet dbus.service
 # Align stale development package pins in the disposable sibling, without
 # changing the original controller's mandatory 34-archive transaction.
 echo MANAGED_STAGE_SDK_COMPAT
-compat=(/fixture/managed-sdk-compat/*.deb)
+compat=(/fixture/managed-sdk-compat/*-dev_*.deb)
+product=(/fixture/managed-sdk-compat/librptadv-product3_*.deb)
 archives=(/fixture/managed-signed/*.deb /fixture/managed-media/*.deb)
-[[ ${#compat[@]} == 2 && ${#archives[@]} == 34 ]]
+[[ ${#compat[@]} == 2 && ${#product[@]} == 1 && ${#archives[@]} == 34 ]]
+installed_product=$(dpkg-query -W -f='${db:Status-Status} ${Version}' librptadv-product3 2>/dev/null || :)
+product_version=$(dpkg-deb -f "${product[0]}" Version)
+if [[ $installed_product == "installed "* && $installed_product != "installed $product_version" ]]; then
+    compat+=("${product[0]}")
+fi
 codec=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-codec-dev_*.deb Version)
 iax=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-iax2-client-dev_*.deb Version)
-if [[ $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-codec-dev 2>/dev/null || :) != "ii  $codec" ||
+if [[ ${#compat[@]} == 3 || $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-codec-dev 2>/dev/null || :) != "ii  $codec" ||
       $(dpkg-query -W -f='${db:Status-Abbrev} ${Version}' librptadv-iax2-client-dev 2>/dev/null || :) != "ii  $iax" ]]; then
     dpkg -i "${archives[@]}" "${compat[@]}"
     [[ -z $(dpkg --audit) ]]

@@ -253,6 +253,7 @@ gh() {
         self.media_inputs()
         self.gateway_packages()
         self.echo_packages()
+        self.fixture(PRODUCT, "1.0.0-1")
         lib = f"usr/lib/{self.triplet}"
         extra = {
             "librptadvmedia-dev": "usr/include/rptadvmedia/rptadvmedia.h",
@@ -289,7 +290,7 @@ gh() {
     def test_managed_reviews_require_separate_signed_worker_and_gateway_sets(self):
         result = self.download(control=self.managed_inputs(), api_fixture=True, jitter=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 2)):
+        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 3)):
             directory = self.output / group
             self.assertEqual(len(list(directory.glob("*.deb"))), count)
             manifest = (directory / "SHA256SUMS").read_text().splitlines()
@@ -298,6 +299,13 @@ gh() {
                            check=True, cwd=directory)
         self.assertFalse(any(self.output.glob("rpt-advanced-*.deb")))
         self.assertFalse(any((self.output / "managed-signed").glob("*echolink*.deb")))
+
+    def test_managed_reviews_reject_product_at_a_different_jitter_version(self):
+        control = self.managed_inputs()
+        self.fixture(PRODUCT, "1.0.1-1")
+        result = self.download(control=control, api_fixture=True, jitter=False)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertFalse((self.output / "managed-sdk-compat").exists())
 
     def test_managed_reviews_reject_a_stale_sdk_pair(self):
         control = self.managed_inputs()
