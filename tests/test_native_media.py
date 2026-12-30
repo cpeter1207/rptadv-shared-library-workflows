@@ -25,7 +25,7 @@ class NativeMedia(unittest.TestCase):
             )
             self.assertIn("inputs.native_media && 'media' || 'default'", workflow)
             refs = re.findall(
-                r"repository: cpeter1207/rpt_advanced-workflows\n"
+                r"repository: cpeter1207/rptadv-shared-library-workflows\n"
                 r"          ref: \$\{\{ inputs.native_media && '([a-f0-9]{40})' \|\| 'main' \}\}",
                 workflow,
             )

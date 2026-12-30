@@ -27,7 +27,7 @@ class ReleaseIndexDispatch(unittest.TestCase):
         dispatch = [
             (i, step)
             for i, step in enumerate(steps)
-            if "USBRadioPlus-Workflows/actions/dispatch-package-index@main" in step
+            if "rptadv-shared-library-workflows/actions/dispatch-package-index@main" in step
         ]
         self.assertEqual(len(dispatch), 1)
         index, step = dispatch[0]
