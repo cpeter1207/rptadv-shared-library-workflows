@@ -1,0 +1,46 @@
+name: Restore the qualified Debian packages
+description: Verify the exact build origin and digests before promotion.
+inputs:
+  tree:
+    required: true
+    description: Qualified source tree
+  run-id:
+    required: true
+    description: Successful source quality run
+  architecture:
+    required: true
+    description: Debian architecture of the native job
+  source-policy:
+    default: required
+    description: Allow an optional corresponding source on AMD64 for controllers with external Sofia
+runs:
+  using: composite
+  steps:
+    - name: Fetch the exact packages from the successful native gate
+      uses: actions/download-artifact@v8
+      with:
+        github-token: ${{ github.token }}
+        run-id: ${{ inputs.run-id }}
+        name: verified-debs-${{ inputs.tree }}-${{ inputs.architecture }}
+        path: verified
+    - name: Check provenance and stage the retained binaries
+      env:
+        SOURCE_POLICY: ${{ inputs.source-policy }}
+        ARCH: ${{ inputs.architecture }}
+        TREE: ${{ inputs.tree }}
+        RUN: ${{ inputs.run-id }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        cd verified
+        printf '%s\n' "$GITHUB_REPOSITORY" "$TREE" "$ARCH" "$RUN" | cmp - build-origin
+        shopt -s nullglob
+        debs=(*.deb)
+        sources=(*.tar.gz)
+        (( ${#debs[@]} > 0 ))
+        if [[ $ARCH == amd64 && $SOURCE_POLICY == required ]]; then (( ${#sources[@]} == 1 ));
+        elif [[ $ARCH == amd64 && $SOURCE_POLICY == optional ]]; then (( ${#sources[@]} <= 1 ));
+        else (( ${#sources[@]} == 0 )); fi
+        sha256sum -- "${debs[@]}" "${sources[@]}" | cmp - SHA256SUMS
+        mkdir ../release
+        cp -- "${debs[@]}" "${sources[@]}" ../release/

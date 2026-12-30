@@ -4,7 +4,7 @@ case "$ARCH" in amd64|arm64) ;; *) exit 1;; esac
 test "$(dpkg --print-architecture)" = "$ARCH"
 tree=$(git -C "$CHECKOUT" rev-parse 'HEAD^{tree}')
 git -C "$CHECKOUT" diff --quiet HEAD --
-source_dir=$(realpath "$CHECKOUT/build")
+source_dir=$(realpath "${SOURCE_DIRECTORY:-$CHECKOUT/build}")
 stage=$(mktemp -d "$RUNNER_TEMP/verified-debs.XXXXXXXX")
 shopt -s nullglob
 packages=("$PACKAGES"/*.deb)
@@ -19,8 +19,8 @@ done
     cd "$stage"
     if [[ $ARCH == amd64 ]]; then
         sources=("$source_dir"/*.tar.gz)
-        (( ${#sources[@]} == 1 ))
-        cp -- "${sources[0]}" .
+        if [[ ${SOURCE_POLICY:-required} == optional ]]; then (( ${#sources[@]} <= 1 )); else (( ${#sources[@]} == 1 )); fi
+        if (( ${#sources[@]} )); then cp -- "${sources[0]}" .; fi
     fi
     sha256sum -- *.deb *.tar.gz > SHA256SUMS
     printf '%s\n' "$GITHUB_REPOSITORY" "$tree" "$ARCH" "$GITHUB_RUN_ID" > build-origin
