@@ -38,4 +38,14 @@ jobs:
       - uses: cpeter1207/rptadv-shared-library-workflows/actions/service-checkout@f7ca8870d69ed874dd3e208042ca3434a4d5c332
         with:
           path: ${{ inputs.source-directory }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/stage-data-package@18aaa755ee7bfc80274ba6348da7b6241a7469d3
+        if: inputs.source-directory != '.'
+        with:
+          package: rpt-advanced-defaults
       - run: bash tests/package-smoke.sh
+      - uses: actions/upload-artifact@v7
+        if: inputs.source-directory != '.'
+        with:
+          name: verified-rpt-advanced-defaults-${{ runner.arch }}
+          path: qualified/*.deb
+          if-no-files-found: error

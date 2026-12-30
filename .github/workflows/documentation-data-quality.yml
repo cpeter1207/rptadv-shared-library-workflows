@@ -50,5 +50,17 @@ jobs:
           test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
           apt-get update
           apt-get install -y --no-install-recommends python3 pandoc mandoc groff-base bsdextrautils
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/stage-data-package@18aaa755ee7bfc80274ba6348da7b6241a7469d3
+        if: inputs.source-directory != '.'
+        with:
+          package: rpt-advanced-doc
+      - shell: bash
+        run: |
           python3 -B -m unittest discover -s tests -p 'test_package.py' -v
           bash tests/transition.sh
+      - uses: actions/upload-artifact@v7
+        if: inputs.source-directory != '.'
+        with:
+          name: verified-rpt-advanced-doc-${{ runner.arch }}
+          path: qualified/*.deb
+          if-no-files-found: error
