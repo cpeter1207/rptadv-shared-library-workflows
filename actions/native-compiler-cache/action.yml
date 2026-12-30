@@ -4,6 +4,10 @@ inputs:
   component:
     required: true
     description: Name of the component being compiled
+  lane:
+    required: false
+    default: build
+    description: Separate parallel build jobs in the same architecture
 runs:
   using: composite
   steps:
@@ -22,7 +26,7 @@ runs:
     - uses: actions/cache@v4
       with:
         path: ${{ runner.temp }}/rpt-compiler-cache
-        key: native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ strategy.job-index }}-${{ github.sha }}-${{ github.run_attempt }}
+        key: native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ inputs.lane }}-${{ github.sha }}-${{ github.run_attempt }}
         restore-keys: |
-          native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ strategy.job-index }}-
+          native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ inputs.lane }}-
           native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-
