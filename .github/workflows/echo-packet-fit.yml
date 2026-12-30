@@ -85,7 +85,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with:
-          repository: ${{ startsWith(inputs.target, 'ring') && 'cpeter1207/rate_adjusting_pcm_ring' || 'cpeter1207/rpt-advanced-network-services' }}
+          repository: ${{ startsWith(inputs.target, 'ring') && 'cpeter1207/rate_adjusting_pcm_ring' || (github.repository == 'cpeter1207/librptadvecholink' && github.repository || 'cpeter1207/rpt-advanced-network-services') }}
           ref: ${{ inputs.code_ref }}
           persist-credentials: false
       - uses: actions/checkout@v7
