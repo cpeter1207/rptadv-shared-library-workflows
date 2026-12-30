@@ -88,6 +88,36 @@ def gateway_units(name):
 
 
 class ManagementDependencies(unittest.TestCase):
+    def test_grouped_runtime_and_sdk_use_the_same_release(self):
+        function = "download() {" + ACTION.split("        download() {", 1)[1].split(
+            "\n        download rate_adjusting_pcm_ring ", 1)[0]
+        fixture = r"""
+set -euo pipefail
+directory=$PWD
+architecture=arm64
+MANIFEST_PATH=absent
+gh() {
+    test "$1" = api && test "$2" = "repos/cpeter1207/$group/releases/tags/$component%2F$expected" || return 1
+    jq -n --arg name "${package}_1_arm64.deb" --arg hash "sha256:$(sha256sum /dev/null | cut -d' ' -f1)" \
+       '{assets:[{name:$name,digest:$hash,browser_download_url:"fixture"}]}'
+}
+curl() { test "${!#}" = "$directory/${package}_1_arm64.deb" && touch "${!#}"; }
+"""
+        cases = """
+while read -r component group tag expected; do
+    download "$component" "$tag" "${component}1"
+    download "$component" "$tag" "${component}-dev"
+done <<'PAIRS'
+librptadvsquelch rpt-advanced-DSP v0.1.0-alpha.3 v0.1.0-alpha.3
+librptadvmorse rpt-advanced-media v0.1.0-alpha.2 v0.1.0-alpha2
+librptadvtone rpt-advanced-media v0.1.0-alpha.2 v0.1.0-alpha2
+librptadvsignaling rpt-advanced-hardware v0.1.0-alpha.2 v0.1.0-alpha2
+PAIRS
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(["bash", "-c", fixture + function + "\n" + cases],
+                           cwd=directory, capture_output=True, check=True)
+
     def test_managed_batch_budget_is_scoped_to_the_ordinary_reviewer(self):
         runner = (ROOT / "tools/run-managed-quality-container.sh").read_text()
         self.assertIn('stage_loopback_systemd "$input" dependencies/packages/managed-systemd managed-batch', runner)

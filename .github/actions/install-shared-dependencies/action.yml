@@ -634,7 +634,7 @@ runs:
           dpkg --compare-versions "$(dpkg-deb -f "${archives[0]}" Version)" ge 0.1.0~alpha35-1.deb13
         done
         download() {
-          repository=$1 tag=$2 package=$3
+          local repository=$1 tag=$2 package=$3 metadata asset file
           if [[ -f "$directory/.signed-controller-sdk-pairs" ]] && grep -Fxq "$package" "$directory/.signed-controller-sdk-pairs"; then
             return
           fi
@@ -660,6 +660,13 @@ runs:
             librptadvctcss|librptadvdcs|librptadvdtmf|librptadvsquelch|rptadv-samplerate-adapter)
               tag="$repository%2F$tag"
               repository=rpt-advanced-DSP ;;
+            librptadvtone|librptadvmorse|librptadvsignaling)
+              tag="$repository%2F${tag/-alpha./-alpha}"
+              if [[ $repository == librptadvsignaling ]]; then
+                repository=rpt-advanced-hardware
+              else
+                repository=rpt-advanced-media
+              fi ;;
           esac
           metadata=$(gh api "repos/cpeter1207/$repository/releases/tags/$tag")
           asset=$(jq -er --arg package "$package" --arg architecture "$architecture" '
