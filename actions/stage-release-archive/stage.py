@@ -99,7 +99,33 @@ PUBLISHERS = frozenset(f"cpeter1207/{name}" for name in (
     "librptadvdtmf", "librptadvecholink", "librptadviax2", "librptadvremote", "librptadvschedule",
     "librptadvtone", "librptadvmorse", "librptadvtemplate",
 )) | COMPONENTS.keys()
+DSP = "cpeter1207/rpt-advanced-DSP"
+DSP_PACKAGES = {
+    "librptadvctcss": {
+        "librptadvctcss2", "librptadvctcss2-dbgsym", "librptadvctcss-dev",
+    },
+    "librptadvdcs": {
+        "librptadvdcs1", "librptadvdcs1-dbgsym", "librptadvdcs-dev",
+    },
+    "librptadvdtmf": {
+        "librptadvdtmf1", "librptadvdtmf1-dbgsym", "librptadvdtmf-dev",
+    },
+    "librptadvsquelch": {
+        "librptadvsquelch2", "librptadvsquelch2-dbgsym", "librptadvsquelch-dev",
+    },
+    "rptadv-ffmpeg-adapter": {
+        "librptadv-ffmpeg-adapter1", "librptadv-ffmpeg-adapter1-dbgsym", "librptadv-ffmpeg-adapter-dev",
+    },
+    "rptadv-samplerate-adapter": {
+        "librptadv-samplerate-adapter2", "librptadv-samplerate-adapter2-dbgsym", "librptadv-samplerate-adapter-dev",
+    },
+    "rptadv-rnnoise-adapter": {
+        "librptadv-rnnoise-adapter1", "librptadv-rnnoise-adapter1-dbgsym", "librptadv-rnnoise-adapter-dev",
+        "librnnoise0", "librnnoise-dev",
+    },
+}
 GROUPS = {
+    DSP: {unit: f"cpeter1207/{unit}" for unit in DSP_PACKAGES},
     "cpeter1207/rpt-advanced-language-packs": {
         repo.split("-lang-")[1]: repo for repo in COMPONENTS if "-lang-" in repo
     },
@@ -204,7 +230,7 @@ def stage_release(repository, release, architecture, output, index, fetch=downlo
         require(assets.get(MANIFEST, {}).get("digest") == pinned_digest,
                 f"Published manifest changed during reconciliation: {repository}/{tag}")
     if MANIFEST not in assets:
-        require(owner not in COMPONENTS, f"{repository} requires a release manifest")
+        require(owner not in COMPONENTS and repository != DSP, f"{repository} requires a release manifest")
         return False
     with tempfile.TemporaryDirectory(dir=output) as work:
         temporary = Path(work)
@@ -256,6 +282,9 @@ def stage_release(repository, release, architecture, output, index, fetch=downlo
                 selected[name] = (package, arch, version)
         ready = []
         for name, (package, arch, version) in selected.items():
+            if repository == DSP:
+                require(package in DSP_PACKAGES[tag.split("/")[0]] and arch in {"amd64", "arm64"},
+                        f"Unapproved publisher or architecture for {name}")
             if owner in COMPONENTS or package in OWNERS:
                 require(OWNERS.get(package) == owner and arch in COMPONENTS[owner][1],
                         f"Unapproved publisher or architecture for {name}")

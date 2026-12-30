@@ -206,6 +206,15 @@ class ReleaseIntake(unittest.TestCase):
         self.assertEqual(output.read_text(), "legacy=false\n" * 2)
         self.assertEqual([path.name for path in self.output.iterdir()], [f"{name}_9.8.7-1_all.deb"])
 
+    def test_scoped_dsp_package_cannot_publish_a_sibling(self):
+        self.repository = "cpeter1207/rpt-advanced-DSP"
+        self.tag = "librptadvdtmf/v9.8.7-alpha.1"
+        own = self.add_package("librptadvdtmf1", "arm64")
+        self.assertTrue(self.run_stage(self.release([own]), "arm64"))
+        other = self.add_package("librptadvdcs1", "arm64")
+        with self.assertRaisesRegex(ValueError, "publisher"):
+            self.run_stage(self.release([other]), "arm64")
+
     def test_scoped_release_stages_its_own_gateway_only(self):
         self.repository = "cpeter1207/rpt-advanced-network-services"
         self.tag = "phone/v9.8.7"
