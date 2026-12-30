@@ -13,7 +13,7 @@ runs:
         SOURCE_PATH: ${{ inputs.path }}
       run: |
         set -euo pipefail
-        [[ $SOURCE_PATH =~ ^services/[a-z][a-z0-9-]*(/components/[a-z][a-z0-9-]*)?$ ]]
+        [[ $SOURCE_PATH =~ ^(services|components)/[a-z][a-z0-9_-]*(/components/[a-z][a-z0-9_-]*)?$ ]]
         test -z "$(git status --porcelain --untracked-files=no)"
         original=$(git rev-parse HEAD)
         tree=$(git rev-parse "$original:$SOURCE_PATH")
