@@ -605,7 +605,9 @@ runs:
         test ! -e "$filtered"
         jq 'map(select(.repository != "librptadviax2" and .repository != "rptadv-codec-adapters"))' "$MANIFEST_PATH" >"$filtered"
         printf 'manifest=%s\n' "$filtered" >> "$GITHUB_OUTPUT"
-    - uses: cpeter1207/rptadv-shared-library-workflows/actions/install-candidate-dependencies@main
+        printf 'all-released=%s\n' "$(jq 'length == 0' "$filtered")" >> "$GITHUB_OUTPUT"
+    - if: steps.managed-sdk.outputs.all-released != 'true'
+      uses: cpeter1207/rptadv-shared-library-workflows/actions/install-candidate-dependencies@main
       with:
         manifest: ${{ steps.managed-sdk.outputs.manifest }}
         package-directory: dependencies/packages

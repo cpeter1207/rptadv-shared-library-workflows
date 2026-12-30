@@ -36,7 +36,17 @@ while IFS= read -r dependency; do
   directory="$workspace/$repository"
   mkdir -p "$directory"
   git -C "$directory" init -q
-  git -C "$directory" fetch -q --depth=1 "https://github.com/cpeter1207/$repository.git" "$revision"
+  # Imported provider histories retain the original standalone commit and tree.
+  case "$repository" in
+    rptadv-samplerate-adapter|rptadv-ffmpeg-adapter|librptadvdtmf) origin=rpt-advanced-DSP ;;
+    librptadvradio|librptadvremote|rptadv-hamlib-adapter|rptadv-portaudio-alsa-adapter|rptadv-gpio-adapter)
+      origin=rpt-advanced-hardware ;;
+    librptadviax2|librptadvecholink) origin=rpt-advanced-network-services ;;
+    librptadvschedule|rate_adjusting_pcm_ring) origin=rpt_advanced ;;
+    USBRadioPlus|rptadv-codec-adapters) origin=$repository ;;
+    *) exit 1 ;;
+  esac
+  git -C "$directory" fetch -q --depth=1 "https://github.com/cpeter1207/$origin.git" "$revision"
   git -C "$directory" checkout -q --detach FETCH_HEAD
   [[ "$(git -C "$directory" rev-parse HEAD)" == "$revision" ]]
   (
