@@ -173,7 +173,10 @@ runs:
           fi
           echo_floor=$(provider_floor librptadv-echo-ipc-dev)
           if [[ -n "$echo_floor" ]]; then
-            signed_download librptadv-echo-ipc-dev
+            # The grouped controller cohort consumes the released DSP runtime/SDK pairs.
+            signed_download librptadv-echo-ipc-dev \
+              librptadvctcss{2,-dev} librptadvdcs{1,-dev} librptadvdtmf{1,-dev} librptadvsquelch{2,-dev} \
+              librptadv-ffmpeg-adapter{1,-dev} librptadv-samplerate-adapter{2,-dev}
             verify_native librptadv-echo-ipc-dev ge "$echo_floor" usr/share/rpt-advanced/sdk/echo-ipc/Cargo.toml
           fi
           crosspoint_floor=$(provider_floor librptadv-audio-crosspoint-dev)
@@ -583,6 +586,15 @@ runs:
         done
         download() {
           repository=$1 tag=$2 package=$3
+          if compgen -G "$directory/librptadv-echo-ipc-dev_*_$architecture.deb" >/dev/null; then
+            case "$repository" in
+              librptadvctcss|librptadvdcs|librptadvdtmf|librptadvsquelch|rptadv-samplerate-adapter|rptadv-ffmpeg-adapter)
+                # Signed APT already supplied this package for the grouped cohort.
+                local pair=("$directory/${package}_"*"_$architecture.deb")
+                [[ ${#pair[@]} == 1 && -f ${pair[0]} ]]
+                return ;;
+            esac
+          fi
           if [[ -f "$MANIFEST_PATH" ]] &&
             jq -e --arg repository "$repository" 'any(.[]; .repository == $repository)' \
               "$MANIFEST_PATH" >/dev/null; then return; fi
