@@ -786,6 +786,25 @@ class ReleaseIntake(unittest.TestCase):
         self.assertEqual(cohort, {REPO: {"tag": TAG, "manifest_digest": digest}})
 
 
+    def test_sweep_keeps_each_component_even_when_its_last_release_is_on_an_older_page(self):
+        stage = self.module()
+        self.repository = "cpeter1207/rpt-advanced-language-packs"
+        releases = []
+        for i in range(30):
+            self.tag = f"fr/v1.0.{i}"
+            row = self.release([])
+            row["published_at"] = f"2026-12-{i + 1:02d}T00:00:00Z"
+            releases.append(row)
+        self.tag = "de/v1.0.7"
+        german = self.release([])
+        with (patch.object(stage, "PUBLISHERS", {self.repository}),
+              patch.object(stage, "api", side_effect=[releases, [german]]) as api):
+            cohort = stage.resolve_cohort()
+        self.assertEqual({key: value["tag"] for key, value in cohort.items()}, {
+            f"{self.repository}/de": "de/v1.0.7", f"{self.repository}/fr": "fr/v1.0.29",
+        })
+        self.assertEqual(api.call_args.args, (f"repos/{self.repository}/releases?per_page=30&page=2",))
+
     def test_paired_resolver_pins_only_two_exact_public_manifests(self):
         stage = self.module()
         controller = "cpeter1207/rpt_advanced"
