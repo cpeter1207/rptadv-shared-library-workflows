@@ -76,6 +76,17 @@ runs:
               .github/dependencies.json >/dev/null; then return; fi
           if [[ "$repository" != "$released_repository" ]]; then
             case "$repository" in
+              librptadvradio|librptadvremote|rate_adjusting_pcm_ring)
+                if [[ -f .github/released-dependencies.json ]]; then
+                  tag=$(jq -er --arg unit "$repository" '.[$unit]' .github/released-dependencies.json)
+                  [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+                  tag="$repository%2F$tag"
+                  if [[ $repository == rate_adjusting_pcm_ring ]]; then
+                    repository=rpt_advanced
+                  else
+                    repository=rpt-advanced-hardware
+                  fi
+                fi ;;
               librptadvsquelch|librptadvctcss|librptadvdcs|rptadv-samplerate-adapter|rptadv-ffmpeg-adapter|rptadv-rnnoise-adapter)
                 tag="$repository%2F${tag##*/}"
                 repository=rpt-advanced-DSP ;;
