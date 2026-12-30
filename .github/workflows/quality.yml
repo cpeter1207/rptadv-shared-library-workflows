@@ -40,7 +40,7 @@ jobs:
           persist-credentials: ${{ !inputs.native_media }}
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rpt_advanced-workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: ${{ inputs.native_media && 'a0d5508958ecfcf2e2003d71d35000a77d1a465b' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}
@@ -104,7 +104,7 @@ jobs:
           persist-credentials: ${{ !inputs.native_media }}
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rpt_advanced-workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           ref: ${{ inputs.native_media && 'a0d5508958ecfcf2e2003d71d35000a77d1a465b' || 'main' }}
           path: workflow-tools
           persist-credentials: ${{ !inputs.native_media }}

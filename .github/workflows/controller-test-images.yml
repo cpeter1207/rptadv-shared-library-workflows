@@ -1,0 +1,248 @@
+name: Publish verified controller test images
+on:
+  workflow_dispatch:
+    inputs:
+      code_ref:
+        description: Production branch, tag, or commit
+        type: string
+        default: main
+        required: true
+  workflow_call:
+    inputs:
+      quality_run:
+        type: string
+        default: ''
+      quality_tree:
+        type: string
+        default: ''
+      code_ref:
+        description: Production release tag or commit
+        type: string
+        required: true
+permissions:
+  actions: read
+  contents: read
+  packages: write
+concurrency:
+  group: test-image-publication
+  cancel-in-progress: false
+jobs:
+  resolve:
+    runs-on: ubuntu-24.04
+    outputs:
+      revision: ${{ steps.revision.outputs.sha }}
+      clean-kind: ${{ steps.revision.outputs.clean-kind }}
+      clean-target: ${{ steps.revision.outputs.clean-target }}
+      installed-target: ${{ steps.revision.outputs.installed-target }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: ${{ inputs.code_ref }}
+      - id: revision
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          test -f debian/control
+          grep -Fxq 'Package: rpt-advanced' debian/control
+          if grep -Fxq 'Package: app-rpt-advanced' debian/control; then
+            printf '%s\n' 'clean-kind=asl3' 'clean-target=clean' 'installed-target=installed'
+          else
+            printf '%s\n' 'clean-kind=standalone' 'clean-target=clean-standalone' 'installed-target=installed-standalone'
+          fi >> "$GITHUB_OUTPUT"
+  build:
+    needs: resolve
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - name: Remove stale project test containers
+        run: docker ps -aq --filter label=rpt_advanced.test=true | xargs -r docker rm -f
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-shared-library-workflows
+          ref: main
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: ${{ needs.resolve.outputs.revision }}
+          path: production
+      - uses: ./.github/actions/install-shared-dependencies
+        with:
+          manifest: production/.github/dependencies.json
+          stage-api-runtime: 'true'
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/restore-debian-build@main
+        if: inputs.quality_run != ''
+        with:
+          run-id: ${{ inputs.quality_run }}
+          architecture: ${{ matrix.arch }}
+          tree: ${{ inputs.quality_tree }}
+          source-policy: optional
+      - name: Prepare the image package context
+        run: mkdir -p release
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: containers/test.Dockerfile
+          target: ${{ needs.resolve.outputs.clean-target }}
+          platforms: linux/${{ matrix.arch }}
+          build-args: DEBIAN_VERSION=13
+          build-contexts: dependencies=dependencies/packages
+          load: true
+          tags: ghcr.io/cpeter1207/rpt-advanced-test-${{ needs.resolve.outputs.clean-kind }}-debian13:${{ needs.resolve.outputs.revision }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=test-debian13-${{ matrix.arch }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: containers/test.Dockerfile
+          target: ${{ needs.resolve.outputs.installed-target }}
+          platforms: linux/${{ matrix.arch }}
+          build-args: |
+            DEBIAN_VERSION=13
+            PACKAGE_BUILD=${{ inputs.quality_run != '' && 'qualified-build' || 'build' }}
+          build-contexts: |
+            production=https://github.com/cpeter1207/rpt_advanced.git#${{ needs.resolve.outputs.revision }}
+            dependencies=dependencies/packages
+            qualified=release
+          load: true
+          tags: ghcr.io/cpeter1207/rpt-advanced-test-installed-debian13:${{ needs.resolve.outputs.revision }}-${{ matrix.arch }}
+          cache-from: type=gha,scope=test-debian13-${{ matrix.arch }}
+          cache-to: type=gha,mode=max,scope=test-debian13-${{ matrix.arch }}
+      - name: Verify clean installation and installed audio behavior
+        env:
+          CLEAN: ghcr.io/cpeter1207/rpt-advanced-test-${{ needs.resolve.outputs.clean-kind }}-debian13:${{ needs.resolve.outputs.revision }}-${{ matrix.arch }}
+          INSTALLED: ghcr.io/cpeter1207/rpt-advanced-test-installed-debian13:${{ needs.resolve.outputs.revision }}-${{ matrix.arch }}
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          CLEAN_KIND: ${{ needs.resolve.outputs.clean-kind }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --label rpt_advanced.test=true -e EXPECTED_ARCH -e CLEAN_KIND "$CLEAN" sh -ec '
+            test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+            case "$CLEAN_KIND" in
+              asl3) asterisk -V ;;
+              standalone) test -z "$(command -v asterisk)" ;;
+              *) exit 1 ;;
+            esac
+            test -z "$(find /usr/lib -name app_rpt_advanced.so -print -quit)"
+            ! dpkg-query -W rpt-advanced-api >/dev/null 2>&1
+            if dpkg-query -W rpt-advanced-media >/dev/null 2>&1; then exit 1; fi
+            for service in asl echolink phone webrtc; do
+              if dpkg-query -W "rpt-advanced-$service-gateway" >/dev/null 2>&1; then exit 1; fi
+            done
+          '
+          if [[ "$CLEAN_KIND" == standalone ]]; then
+            docker run --rm --network none --label rpt_advanced.test=true "$INSTALLED" sh -ec '
+              for retired in app-rpt-advanced asl3-asterisk; do
+                if dpkg-query -W "$retired" >/dev/null 2>&1; then exit 1; fi
+              done
+              test -z "$(command -v asterisk)"
+              test "$(dpkg-query -S /usr/bin/rpt-advanced)" = "rpt-advanced: /usr/bin/rpt-advanced"
+            '
+          fi
+          if grep -q '^[[:space:]]*rpt-advanced-management (' production/debian/control; then
+            management=(dependencies/packages/management/rpt-advanced-management_*.deb)
+            [[ ${#management[@]} == 1 && -f "${management[0]}" ]]
+            helper=/usr/bin/rpt-advanced-store
+            sha256=$(dpkg-deb --fsys-tarfile "${management[0]}" |
+              tar -xOf - ".$helper" | sha256sum | cut -d' ' -f1)
+            printf '%s  %s\n' "$sha256" "$helper" |
+              docker run --rm -i --label rpt_advanced.test=true --user rpt-advanced "$INSTALLED" sh -ec '
+                test "$(dpkg-query -S /usr/bin/rpt-advanced-store)" = "rpt-advanced-management: /usr/bin/rpt-advanced-store"
+                test -x /usr/bin/rpt-advanced-store
+                sha256sum -c --strict -
+              '
+          fi
+          # Compare installed versions and readable bytes with each signed package.
+          verify_signed_file() {
+            local package=$1 file=$2 directory=$3 arch=$4 version sha256
+            # A direct dependency can start the field, follow a comma or span lines.
+            local selector=$package
+            if [[ "$package" == librptadvmedia1 ]]; then
+              selector="(librptadvmedia1|rpt-advanced-media)"
+            fi
+            grep -Eiq "(^|^Depends:|,)[[:space:]]*$selector([[:space:](]|$)" production/debian/control || return 0
+            local archives=("$directory/${package}_"*_"$arch".deb)
+            [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
+            version=$(dpkg-deb -f "${archives[0]}" Version)
+            # Hash the payload behind the signed media SONAME, never the empty tar link.
+            sha256=$(
+              set -e
+              root=$(mktemp -d)
+              trap 'rm -rf -- "$root"' EXIT
+              dpkg-deb -x "${archives[0]}" "$root"
+              payload=$root$file
+              if [[ -L "$payload" ]]; then
+                target=$(readlink "$payload")
+                [[ "$package" == librptadvmedia1 && "$target" == "${file##*/}."* && "$target" != */* ]]
+                payload=${payload%/*}/$target
+              fi
+              [[ -f "$payload" && ! -L "$payload" && -s "$payload" ]]
+              sha256sum "$payload" | cut -d' ' -f1
+            )
+            printf '%s  %s\n' "$sha256" "$file" |
+              docker run --rm -i --network none --label rpt_advanced.test=true --user rpt-advanced \
+                -e "PACKAGE=$package" -e "EXPECTED_VERSION=$version" "$INSTALLED" sh -ec '
+                  test "$(dpkg-query -W -f="\${Version}" "$PACKAGE")" = "$EXPECTED_VERSION"
+                  sha256sum -c --strict -
+                '
+          }
+          verify_signed_file rpt-advanced-defaults /usr/share/rpt-advanced/factory-defaults-v1.json dependencies/packages all
+          verify_signed_file rpt-advanced-lang-en-us /usr/share/rpt-advanced/messages/v1/en-US.ftl dependencies/packages all
+          verify_signed_file rpt-advanced-api /usr/bin/rpt-advanced-api dependencies/packages/api "$EXPECTED_ARCH"
+          multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+          verify_signed_file librptadvmedia1 "/usr/lib/$multiarch/librptadvmedia.so.1" dependencies/packages "$EXPECTED_ARCH"
+          for role in rpt-advanced-media rpt-advanced-speech; do
+            verify_signed_file rpt-advanced-media "/usr/libexec/$role" dependencies/packages/media-runtime "$EXPECTED_ARCH"
+            verify_signed_file rpt-advanced-media "/usr/lib/systemd/system/$role.service" dependencies/packages/media-runtime "$EXPECTED_ARCH"
+          done
+          verify_signed_file rpt-advanced-media /usr/lib/sysusers.d/rpt-advanced-media.conf dependencies/packages/media-runtime "$EXPECTED_ARCH"
+          for service in asl echolink phone webrtc; do
+            worker=rpt-advanced-$service-gateway
+            verify_signed_file "$worker" "/usr/libexec/$worker" dependencies/packages/gateways "$EXPECTED_ARCH"
+          done
+          if [[ "$CLEAN_KIND" == standalone ]]; then
+            docker run --rm --network none --label rpt_advanced.test=true "$INSTALLED"
+          else
+            docker run --rm --label rpt_advanced.test=true "$INSTALLED"
+          fi
+          docker push "$CLEAN"
+          docker push "$INSTALLED"
+      - name: Remove test containers left by interruption
+        if: always()
+        run: docker ps -aq --filter label=rpt_advanced.test=true | xargs -r docker rm -f
+  publish:
+    needs: [resolve, build]
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        kind: ["${{ needs.resolve.outputs.clean-kind }}", installed]
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish verified multiarch images
+        env:
+          IMAGE: ghcr.io/cpeter1207/rpt-advanced-test-${{ matrix.kind }}-debian13
+          REVISION: ${{ needs.resolve.outputs.revision }}
+        run: |
+          docker buildx imagetools create -t "$IMAGE:$REVISION" -t "$IMAGE:latest" \
+            "$IMAGE:$REVISION-amd64" "$IMAGE:$REVISION-arm64"
+          docker buildx imagetools inspect "$IMAGE:$REVISION"

@@ -1,0 +1,722 @@
+name: Install released rpt_advanced shared dependencies
+description: Download release-verified and signed-APT Debian packages for the active native architecture.
+
+inputs:
+  manifest:
+    description: Dependency manifest from the production checkout.
+    default: .github/dependencies.json
+  install:
+    description: Install the selected packages into a Debian 13 validation job.
+    default: 'false'
+
+  api-fixture:
+    description: Install the declared standalone API into an isolated runtime fixture only.
+    default: 'false'
+
+  stage-api-runtime:
+    description: Stage the signed API and declared workers for the installed image without installing them on the runner.
+    default: 'false'
+
+outputs:
+  external-sip:
+    description: Whether the declared external SIP SDK and its matching native runtime passed signed intake.
+    value: ${{ steps.signed.outputs.external_sip }}
+  package-directory:
+    value: ${{ steps.dependencies.outputs.package_directory }}
+
+runs:
+  using: composite
+  steps:
+    - name: Install dependency action tools
+      shell: bash
+      run: |
+        set -euo pipefail
+        if ! command -v gh >/dev/null || ! command -v jq >/dev/null || ! command -v curl >/dev/null || ! command -v gpg >/dev/null; then
+          privilege=()
+          if [[ "$(id -u)" != 0 ]]; then privilege=(sudo); fi
+          "${privilege[@]}" apt-get update
+          "${privilege[@]}" env DEBIAN_FRONTEND=noninteractive apt-get install -y ca-certificates curl gh jq gnupg
+        fi
+    - name: Download signed radio product packages
+      id: signed
+      shell: bash
+      env:
+        MANIFEST_PATH: ${{ inputs.manifest }}
+        INSTALL_API_FIXTURE: ${{ inputs.api-fixture }}
+        STAGE_API_RUNTIME: ${{ inputs.stage-api-runtime }}
+      run: |
+        set -euo pipefail
+        directory="$GITHUB_WORKSPACE/dependencies/packages"
+        mkdir -p "$directory"
+        temporary=$(mktemp -d)
+        trap 'rm -rf "$temporary"' EXIT
+        chmod 0755 "$temporary"
+        repository=https://cpeter1207.github.io/USBRadioPlus
+        curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+          "$repository/usbradioplus-archive-keyring.gpg" --output "$temporary/key.gpg"
+        fingerprints=$(gpg --batch --quiet --show-keys --with-colons "$temporary/key.gpg" |
+          awk -F: '$1 == "pub" { primary = 1; next }
+            $1 == "fpr" && primary { print $10; primary = 0 }')
+        test "$fingerprints" = A0D5A79E0F5C45E9E63679950951502BAC795E55
+        printf 'deb [signed-by=%s] %s trixie main\n' \
+          "$temporary/key.gpg" "$repository" > "$temporary/sources.list"
+        mkdir "$temporary/lists"
+        options=(-o "Dir::Etc::sourcelist=$temporary/sources.list"
+          -o Acquire::http::No-Cache=true -o Acquire::https::No-Cache=true
+          -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$temporary/lists")
+        apt-get "${options[@]}" update
+        if [[ -f "${MANIFEST_PATH:-}" ]] &&
+          jq -e 'any(.[]; .repository == "librptadvecholink")' "$MANIFEST_PATH" >/dev/null; then
+          mkdir -p "$directory/bootstrap"
+          (cd "$directory/bootstrap" && apt-get "${options[@]}" download librptadv-jitter-adapter1)
+          cp "$directory/bootstrap"/*.deb "$directory/"
+        fi
+        released_usb=(libusbradioplus-product1 libusbradioplus-product-dev)
+        if [[ -f "${MANIFEST_PATH:-}" ]] && jq -e 'any(.[];
+            .repository == "USBRadioPlus" and (.sha | test("^[0-9a-f]{40}$")) and
+            (.packages | sort == ["libusbradioplus-product-dev", "libusbradioplus-product1"])
+          )' "$MANIFEST_PATH" >/dev/null; then
+          released_usb=()
+        fi
+        # The manifest lives in .github/ in either the workspace or a nested
+        # production checkout. A source declaring defaults uses signed APT only.
+        control="$(dirname -- "$MANIFEST_PATH")/../debian/control"
+        cd "$directory"
+        if [[ -f "$GITHUB_WORKSPACE/$control" ]] &&
+          grep -q '^[[:space:]]*rpt-advanced-defaults (' "$GITHUB_WORKSPACE/$control"; then
+          apt-get "${options[@]}" -o APT::Get::AllowUnauthenticated=false download 'rpt-advanced-defaults=1.*'
+          defaults=(rpt-advanced-defaults_*_all.deb)
+          [[ ${#defaults[@]} == 1 && -f "${defaults[0]}" ]]
+          test "$(dpkg-deb -f "${defaults[0]}" Package)" = rpt-advanced-defaults
+          test "$(dpkg-deb -f "${defaults[0]}" Architecture)" = all
+          dpkg --compare-versions "$(dpkg-deb -f "${defaults[0]}" Version)" ge 1.0.0-1
+        fi
+        if [[ -f "$GITHUB_WORKSPACE/$control" ]] &&
+          grep -q '^[[:space:]]*rpt-advanced-lang-en-us (' "$GITHUB_WORKSPACE/$control"; then
+          apt-get "${options[@]}" -o APT::Get::AllowUnauthenticated=false download 'rpt-advanced-lang-en-us=1.*'
+          english=(rpt-advanced-lang-en-us_*.deb)
+          [[ ${#english[@]} == 1 && -f "${english[0]}" ]]
+          test "$(dpkg-deb -f "${english[0]}" Package)" = rpt-advanced-lang-en-us
+          test "$(dpkg-deb -f "${english[0]}" Architecture)" = all
+          test "$(dpkg-deb -f "${english[0]}" Multi-Arch)" = foreign
+          version=$(dpkg-deb -f "${english[0]}" Version)
+          dpkg --compare-versions "$version" ge 1.0.0-1
+          dpkg --compare-versions "$version" lt '2~'
+          dpkg-deb --fsys-tarfile "${english[0]}" | tar -tf - ./usr/share/rpt-advanced/messages/v1/en-US.ftl >/dev/null
+        fi
+        arch=$(dpkg --print-architecture)
+        case "$arch" in amd64|arm64) ;; *) exit 1 ;; esac
+        multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
+        signed_download() {
+          apt-get "${options[@]}" -o APT::Get::AllowUnauthenticated=false download "$@"
+        }
+        verify_native() {
+          local name=$1 relation=$2 required=$3 path=$4
+          local archives=("${name}_"*.deb)
+          [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
+          sh "$GITHUB_ACTION_PATH/../../../tools/verify-debian-package.sh" "${archives[0]}" "$name" "$arch" "$relation" "$required"
+          dpkg-deb --fsys-tarfile "${archives[0]}" | tar -tf - "./$path" >/dev/null
+        }
+        # Fetch selected provider SDKs with their exact runtime twins.
+        provider_pair() {
+          local runtime=$1 sdk=$2 floor=$3 library=$4 header=$5
+          signed_download "$runtime" "$sdk"
+          verify_native "$runtime" ge "$floor" "usr/lib/$multiarch/$library"
+          verify_native "$sdk" eq "$(dpkg-deb -f "${runtime}_"*.deb Version)" "usr/include/$header"
+        }
+        media_floor=
+        facade_staged=false
+        managed_review=false
+        if [[ ${INSTALL_API_FIXTURE:-false} == true && ${STAGE_API_RUNTIME:-false} != true &&
+          -f "$GITHUB_WORKSPACE/tests/run_signed_managed_fixture_inside.sh" ]]; then
+          managed_review=true
+        fi
+        if [[ "${STAGE_API_RUNTIME:-false}" == true || $managed_review == true ]]; then
+          media_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$GITHUB_WORKSPACE/$control" --media)
+        fi
+        if [[ -f "$GITHUB_WORKSPACE/$control" ]]; then
+          for provider in status controllerapi media; do
+            base=librptadv$provider
+            floor=$(sed -n "s/^[[:space:]]*$base-dev (>= \\([^)]*\\)).*/\\1/p" "$GITHUB_WORKSPACE/$control")
+            [[ -n "$floor" ]] || continue
+            dpkg --compare-versions "$floor" ge 0.1.0~alpha1-1
+            provider_pair "${base}1" "$base-dev" "$floor" "$base.so.1" "rptadv$provider/rptadv$provider.h"
+            if [[ $provider == media ]]; then
+              facade_staged=true
+              # The installed controller supplies its own adapters. Only builders
+              # need the older released SDKs required by the development package.
+              mkdir media-sdk
+              mv librptadvmedia-dev_*.deb media-sdk/
+              (
+                cd media-sdk
+                for kind in file speech; do
+                  provider_pair "librptadv-$kind-adapter2" "librptadv-$kind-adapter-dev" \
+                    0.1.0~alpha30-1 "rpt_advanced/librptadv_${kind}_adapter.so.2" \
+                    "rpt_advanced/$kind/rptadv_${kind}_adapter.h"
+                done
+              )
+            fi
+          done
+        fi
+        if [[ -f "$GITHUB_WORKSPACE/$control" ]]; then
+          build_depends=$(awk '/^Build-Depends:/ { ongoing = 1; sub(/^Build-Depends:[[:space:]]*/, " "); print; next } !/^[[:space:]]/ { ongoing = 0 } ongoing { print }' "$GITHUB_WORKSPACE/$control")
+          provider_floor() {
+            sed -n "s/^[[:space:]]*$1 (>= \\([^)]*\\)).*/\\1/p" <<< "$build_depends"
+          }
+          hardware_pair() {
+            local repository=$1 stem=$2 major=$3 header=$4
+            local floor
+            floor=$(provider_floor "$stem-dev")
+            if [[ -n "$floor" ]] && ! jq -e --arg repo "$repository" 'any(.[]; .repository == $repo)' "$GITHUB_WORKSPACE/$MANIFEST_PATH" >/dev/null; then
+              provider_pair "$stem$major" "$stem-dev" "$floor" "${header}.so.$major" "${header#lib}/${header#lib}.h"
+            fi
+          }
+          hardware_pair rptadv-gpio-adapter librptadv-gpio-adapter 1 librptadv_gpio_adapter
+          hardware_pair rptadv-portaudio-alsa-adapter librptadv-portaudio-alsa-adapter 2 librptadv_portaudio_alsa_adapter
+          iax_floor=$(provider_floor librptadv-iax2-client-dev)
+          if [[ -n "$iax_floor" ]] && ! jq -e 'any(.[]; .repository == "librptadviax2")' "$GITHUB_WORKSPACE/$MANIFEST_PATH" >/dev/null; then
+            provider_pair librptadv-iax2-client2 librptadv-iax2-client-dev "$iax_floor" \
+              librptadviax2.so.2 rptadv_iax2/rptadv_iax2_client.h
+          fi
+          echo_runtime_floor=$(provider_floor librptadvecholink1)
+          if [[ -n "$echo_runtime_floor" ]] && ! jq -e 'any(.[]; .repository == "librptadvecholink")' "$GITHUB_WORKSPACE/$MANIFEST_PATH" >/dev/null; then
+            signed_download librptadvecholink1
+            verify_native librptadvecholink1 ge "$echo_runtime_floor" "usr/lib/$multiarch/librptadv_echolink.so.1"
+          fi
+          gateway_floor=$(provider_floor librptadv-gateway-pcm-dev)
+          if [[ -n "$gateway_floor" ]]; then
+            dpkg --compare-versions "$gateway_floor" ge 0.1.0~alpha2-1
+            provider_pair librptadv-gateway-pcm1 librptadv-gateway-pcm-dev "$gateway_floor" \
+              librptadv_gateway_pcm.so.1 rptadv_gateway_pcm_v1.h
+          fi
+          echo_floor=$(provider_floor librptadv-echo-ipc-dev)
+          if [[ -n "$echo_floor" ]]; then
+            # The grouped controller cohort consumes the released DSP runtime/SDK pairs.
+            signed_download librptadv-echo-ipc-dev \
+              librptadvctcss{2,-dev} librptadvdcs{1,-dev} librptadvdtmf{1,-dev} librptadvsquelch{2,-dev} \
+              librptadv-ffmpeg-adapter{1,-dev} librptadv-samplerate-adapter{2,-dev}
+            verify_native librptadv-echo-ipc-dev ge "$echo_floor" usr/share/rpt-advanced/sdk/echo-ipc/Cargo.toml
+          fi
+          crosspoint_floor=$(provider_floor librptadv-audio-crosspoint-dev)
+          if [[ -n "$media_floor" && -z "$crosspoint_floor" ]]; then
+            crosspoint_floor=0.1.1
+          fi
+          if [[ -n "$crosspoint_floor" ]]; then
+            dpkg --compare-versions "$crosspoint_floor" ge 0.1.1
+            provider_pair librptadv-audio-crosspoint1 librptadv-audio-crosspoint-dev "$crosspoint_floor" \
+              librptadv_audio_crosspoint.so.1 rptadv_audio_crosspoint_v1.h
+          fi
+          sip_floor=$(provider_floor librptadv-sip-adapter-dev)
+          if [[ -n "$sip_floor" ]]; then
+            dpkg --compare-versions "$sip_floor" ge 0.1.0~alpha1-1
+            provider_pair librptadv-sip-adapter2 librptadv-sip-adapter-dev "$sip_floor" \
+              librptadv_sip_adapter.so.2 rptadv-sip-adapter/rptadv_sip_adapter.h
+            signed_download libsofia-sip-ua0
+            verify_native libsofia-sip-ua0 ge 1.13.19 usr/lib/libsofia-sip-ua.so.0
+            printf 'external_sip=true\n' >> "$GITHUB_OUTPUT"
+          fi
+        fi
+        # The installed image needs the worker packages with the newly built
+        # controller. Keep them out of the clean image and host SDK transaction.
+        if [[ "${STAGE_API_RUNTIME:-false}" == true || $managed_review == true ]]; then
+          test ! -e "$directory/gateways"
+          test ! -e "$directory/media-runtime"
+          if [[ -n "$media_floor" ]]; then
+            mkdir "$temporary/media-runtime"
+            (
+              cd "$temporary/media-runtime"
+              signed_download rpt-advanced-media
+              verify_native rpt-advanced-media ge "$media_floor" usr/libexec/rpt-advanced-media
+              root="$temporary/media-payload"
+              dpkg-deb -x rpt-advanced-media_*.deb "$root"
+              for role in rpt-advanced-media rpt-advanced-speech; do
+                binary="$root/usr/libexec/$role"
+                unit="$root/usr/lib/systemd/system/$role.service"
+                [[ -f "$binary" && ! -L "$binary" && -s "$binary" && -x "$binary" ]]
+                [[ -f "$unit" && ! -L "$unit" && -s "$unit" ]]
+              done
+              users="$root/usr/lib/sysusers.d/rpt-advanced-media.conf"
+              [[ -f "$users" && ! -L "$users" && -s "$users" ]]
+            )
+            # The worker and both crosspoint packages share one exact build.
+            media_archives=("$temporary/media-runtime"/rpt-advanced-media_*.deb)
+            worker_version=$(dpkg-deb -f "${media_archives[0]}" Version)
+            for companion in librptadv-audio-crosspoint1 librptadv-audio-crosspoint-dev; do
+              test "$(dpkg-deb -f "${companion}_"*.deb Version)" = "$worker_version"
+            done
+            # The independent facade is also required when only the worker
+            # uses it. Keep its runtime separate from the build-only SDK.
+            dpkg-deb -f "${media_archives[0]}" Depends > "$temporary/media-depends"
+            facade_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$temporary/media-depends" --media-facade)
+            if [[ "${STAGE_API_RUNTIME:-false}" == true ]]; then
+              ring_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$temporary/media-depends" --media-ring)
+              if [[ -n "$ring_floor" ]]; then
+                (
+                  cd "$temporary/media-runtime"
+                  provider_pair librate-adjusting-pcm-ring3 librate-adjusting-pcm-ring3-dev "$ring_floor" \
+                    librate_adjusting_pcm_ring3.so.3 rate_adjusting_pcm_ring3/rate_adjusting_pcm_ring3.h
+                )
+              fi
+            fi
+            if [[ "$facade_staged" == false ]]; then
+              signed_download librptadvmedia1
+            fi
+            verify_native librptadvmedia1 ge "$facade_floor" "usr/lib/$multiarch/librptadvmedia.so.1"
+            dpkg --compare-versions "$(dpkg-deb -f librptadvmedia1_*.deb Version)" ge 0.1.0~alpha3-1
+            mv "$temporary/media-runtime" "$directory/"
+          fi
+          floors=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$GITHUB_WORKSPACE/$control" --gateways)
+          if [[ -n "$floors" ]]; then
+            mkdir "$temporary/gateways"
+            (
+              cd "$temporary/gateways"
+              mapfile -t workers < <(cut -d' ' -f1 <<< "$floors")
+              signed_download "${workers[@]}"
+              while read -r worker floor; do
+                verify_native "$worker" ge "$floor" "usr/libexec/$worker"
+                root="$temporary/$worker"
+                dpkg-deb -x "${worker}_"*.deb "$root"
+                test -x "$root/usr/libexec/$worker"
+                test ! -L "$root/usr/libexec/$worker"
+                units=("$worker")
+                if [[ $worker == rpt-advanced-asl-gateway ]]; then
+                  units+=(rpt-advanced-asl-dial rpt-advanced-asl-register)
+                fi
+                for unit in "${units[@]}"; do
+                  test -f "$root/usr/lib/systemd/system/$unit.socket"
+                  test -f "$root/usr/lib/systemd/system/$unit@.service"
+                done
+              done <<< "$floors"
+            )
+            mv "$temporary/gateways" "$directory/"
+          fi
+        fi
+        # Real systemd phone fixtures consume only these authenticated APT
+        # archives; do not install or activate the worker in the job container.
+        if [[ "${STAGE_API_RUNTIME:-false}" != true && -f "$GITHUB_WORKSPACE/$control" ]] &&
+          grep -q '^[[:space:]]*rpt-advanced-phone-gateway (' "$GITHUB_WORKSPACE/$control"; then
+          phone_floor=$(sed -n 's/^[[:space:]]*rpt-advanced-phone-gateway (>= \([^)]*\)).*/\1/p' "$GITHUB_WORKSPACE/$control")
+          dpkg --compare-versions "$phone_floor" ge 0.1.0~alpha1-1
+          mkdir phone-fixture
+          (
+            cd phone-fixture
+            signed_download rpt-advanced-phone-gateway librptadv-sip-adapter2 librptadv-gateway-pcm1 \
+              librptadv-jitter-adapter1 librptadv-iax2-client2 librptadv-codec-gsm1 \
+              librptadv-codec-pcm1 librptadv-codec-spandsp1 librptadv-codec-ilbc1 \
+              librptadv-codec-g7111 librptadv-ilbc2-2 libsofia-sip-ua0
+            verify_native rpt-advanced-phone-gateway ge "$phone_floor" usr/libexec/rpt-advanced-phone-gateway
+            verify_native rpt-advanced-phone-gateway ge "$phone_floor" usr/lib/systemd/system/rpt-advanced-phone-gateway.socket
+            verify_native librptadv-sip-adapter2 ge 0.1.0~alpha1-1 "usr/lib/$multiarch/librptadv_sip_adapter.so.2"
+            verify_native librptadv-gateway-pcm1 ge 0.1.0~alpha2-1 "usr/lib/$multiarch/librptadv_gateway_pcm.so.1"
+            for archive in ./*.deb; do
+              test "$(dpkg-deb -f "$archive" Architecture)" = "$arch"
+            done
+            sha256sum ./*.deb > SHA256SUMS
+          )
+        fi
+        # Only the isolated EchoLink reviewer installs these signed runtimes.
+        echo_floor=
+        if [[ ${INSTALL_API_FIXTURE:-false} == true && ${STAGE_API_RUNTIME:-false} != true &&
+          -f "$GITHUB_WORKSPACE/$control" ]]; then
+          echo_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$GITHUB_WORKSPACE/$control" --echo)
+        fi
+        if [[ -n "$echo_floor" ]]; then
+          dpkg --validate-version "$echo_floor"
+          dpkg --compare-versions "$echo_floor" ge 0.1.0~alpha2-1
+          test ! -e "$directory/echo-fixture"
+          mkdir "$temporary/echo-fixture"
+          (
+            cd "$temporary/echo-fixture"
+            signed_download rpt-advanced-echolink-gateway librptadvecholink1 librptadv-gateway-pcm1 \
+              librptadv-codec-gsm1 librptadv-codec-speex1 librptadv-jitter-adapter1 librptadv-control-standalone-adapter1
+            files=(./*.deb)
+            [[ ${#files[@]} == 7 ]]
+            worker=rpt-advanced-echolink-gateway
+            verify_native "$worker" ge "$echo_floor" "usr/libexec/$worker"
+            verify_native "$worker" ge "$echo_floor" "usr/lib/systemd/system/$worker.socket"
+            verify_native "$worker" ge "$echo_floor" "usr/lib/systemd/system/$worker@.service"
+            lib="usr/lib/$multiarch"
+            verify_native librptadvecholink1 ge 0.1.0~alpha5-1 "$lib/librptadv_echolink.so.1"
+            verify_native librptadv-gateway-pcm1 ge "${gateway_floor:-0.1.0~alpha2-1}" "$lib/librptadv_gateway_pcm.so.1"
+            for codec in gsm speex; do
+              verify_native "librptadv-codec-${codec}1" ge 0.1.0~alpha2 "$lib/librptadv_codec_$codec.so.1"
+            done
+            verify_native librptadv-jitter-adapter1 ge 0.1.0~alpha31-1 "$lib/rpt_advanced/librptadv_jitter_adapter.so.1"
+            verify_native librptadv-control-standalone-adapter1 ge 0.1.0~alpha31-1 "$lib/rpt_advanced/librptadv_control_standalone_adapter.so.1"
+            sha256sum "${files[@]}" > SHA256SUMS
+          )
+          mv "$temporary/echo-fixture" "$directory/"
+        fi
+        # The existing Product TURN review uses the real released worker.
+        # Consume the authenticated archive only; never start it in the job container.
+        if [[ "${STAGE_API_RUNTIME:-false}" != true && -f "$GITHUB_WORKSPACE/$control" ]] &&
+          grep -q '^[[:space:]]*rpt-advanced-webrtc-gateway (' "$GITHUB_WORKSPACE/$control"; then
+          webrtc_floor=$(sed -n 's/^[[:space:]]*rpt-advanced-webrtc-gateway (>= \([^)]*\)).*/\1/p' "$GITHUB_WORKSPACE/$control")
+          dpkg --compare-versions "$webrtc_floor" ge 0.1.0~alpha1-1
+          mkdir webrtc-fixture
+          (
+            cd webrtc-fixture
+            signed_download rpt-advanced-webrtc-gateway librptadv-gateway-pcm1 \
+              librptadv-jitter-adapter1 librptadv-codec-opus1
+            verify_native rpt-advanced-webrtc-gateway ge "$webrtc_floor" usr/libexec/rpt-advanced-webrtc-gateway
+            verify_native rpt-advanced-webrtc-gateway ge "$webrtc_floor" usr/lib/systemd/system/rpt-advanced-webrtc-gateway.socket
+            verify_native librptadv-gateway-pcm1 ge 0.1.0~alpha2-1 "usr/lib/$multiarch/librptadv_gateway_pcm.so.1"
+            for archive in ./*.deb; do
+              test "$(dpkg-deb -f "$archive" Architecture)" = "$arch"
+            done
+            sha256sum ./*.deb > SHA256SUMS
+          )
+        fi
+        if [[ $managed_review == true ]]; then
+          (
+            export LC_ALL=C
+            [[ -n $media_floor && -n $floors && $facade_staged == true ]]
+            for fixture in phone-fixture webrtc-fixture echo-fixture; do
+                (cd "$fixture" && sha256sum --strict --quiet -c SHA256SUMS)
+            done
+            for kind in phone webrtc; do
+                cmp "${kind}-fixture/rpt-advanced-$kind-gateway_"*.deb "gateways/rpt-advanced-$kind-gateway_"*.deb
+            done
+            # The worker packages and every adapter come from this one signed index.
+            seal() {
+                local expected=$1 archive package
+                local archives=(./*.deb)
+                [[ ${#archives[@]} == "$expected" ]]
+                for archive in "${archives[@]}"; do
+                    [[ -f $archive && ! -L $archive ]]
+                    package=$(dpkg-deb -f "$archive" Package)
+                    [[ $archive == ./"${package}_"*_"$arch".deb ]]
+                    [[ $(dpkg-deb -f "$archive" Architecture) == "$arch" ]]
+                done
+                sha256sum ./*.deb >SHA256SUMS
+            }
+            mkdir "$temporary/managed-signed" "$temporary/managed-media" "$temporary/managed-sdk-compat"
+            (
+                cd "$temporary/managed-signed"
+                cp "$directory"/phone-fixture/*.deb \
+                    "$directory"/gateways/rpt-advanced-asl-gateway_*.deb \
+                    "$directory"/webrtc-fixture/{rpt-advanced-webrtc-gateway,librptadv-codec-opus1}_*.deb \
+                    "$directory"/echo-fixture/librptadv-codec-speex1_*.deb .
+                signed_download librptadv-codec-ffmpeg1 librptadv-codec-dialogic1 librptadv-codec-bcg7291 \
+                    librptadv-dialogic1 librptadv-bcg729-gpl2-0
+                seal 21
+            )
+            (
+                cd "$temporary/managed-media"
+                cp "$directory"/media-runtime/rpt-advanced-media_*.deb \
+                    "$directory"/{librptadvmedia1,librptadv-audio-crosspoint1,librptadv-audio-crosspoint-dev}_*.deb \
+                    "$directory"/media-sdk/{librptadvmedia-dev,librptadv-{file,speech}-adapter{2,-dev}}_*.deb .
+                # Stock images may already have -dev packages exact-pinned to older runtimes.
+                signed_download librate-adjusting-pcm-ring3 librate-adjusting-pcm-ring3-dev \
+                    librptadv-samplerate-adapter2 librptadv-samplerate-adapter-dev
+                ring=$(dpkg-deb -f librate-adjusting-pcm-ring3_*.deb Version)
+                dpkg --compare-versions "$ring" ge 3.0.0~alpha7
+                [[ $(dpkg-deb -f librate-adjusting-pcm-ring3-dev_*.deb Version) == "$ring" ]]
+                sampler=$(dpkg-deb -f librptadv-samplerate-adapter2_*.deb Version)
+                dpkg --compare-versions "$sampler" ge 0.2.0~alpha3
+                [[ $(dpkg-deb -f librptadv-samplerate-adapter-dev_*.deb Version) == "$sampler" ]]
+                for role in file speech; do
+                    dpkg --compare-versions "$(dpkg-deb -f "librptadv-$role-adapter2_"*.deb Version)" ge 0.1.0~alpha36-1
+                done
+                seal 13
+            )
+            (
+                cd "$temporary/managed-sdk-compat"
+                signed_download librptadv-codec-dev librptadv-iax2-client-dev librptadv-product3 librptadv-resolver-adapter1
+                signed_download librptadv-gateway-pcm-dev librptadv-sip-adapter-dev
+                seal 6
+                sip=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-sip-adapter2_*.deb Version)
+                verify_native librptadv-sip-adapter-dev eq "$sip" usr/include/rptadv-sip-adapter/rptadv_sip_adapter.h
+                pcm=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-gateway-pcm1_*.deb Version)
+                verify_native librptadv-gateway-pcm-dev eq "$pcm" usr/include/rptadv_gateway_pcm_v1.h
+                verify_native librptadv-resolver-adapter1 ge 0.1.0~alpha37-1 "usr/lib/$multiarch/rpt_advanced/librptadv_resolver_adapter.so.1"
+                jitter=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-jitter-adapter1_*.deb Version)
+                verify_native librptadv-product3 eq "$jitter" "usr/lib/$multiarch/rpt_advanced/librptadv_product.so.3"
+                codec=$(dpkg-deb -f librptadv-codec-dev_*.deb Version)
+                iax=$(dpkg-deb -f librptadv-iax2-client-dev_*.deb Version)
+                for role in g711 pcm gsm opus speex spandsp bcg729 ilbc dialogic ffmpeg; do
+                    [[ $(dpkg-deb -f "$temporary/managed-signed/librptadv-codec-${role}1_"*.deb Version) == "$codec" ]]
+                done
+                [[ $(dpkg-deb -f "$temporary/managed-signed/librptadv-iax2-client2_"*.deb Version) == "$iax" ]]
+            )
+            for cohort in managed-signed managed-media managed-sdk-compat; do
+                test ! -e "$directory/$cohort"
+                mv "$temporary/$cohort" "$directory/"
+            done
+          )
+        fi
+        # Keep signed helper prerequisites out of the image's source-built
+        # package transaction and out of the candidate SDK bootstrap glob.
+        test ! -e management
+        if [[ -f "$GITHUB_WORKSPACE/$control" ]] &&
+          grep -q '^[[:space:]]*rpt-advanced-management (' "$GITHUB_WORKSPACE/$control"; then
+          floor=$(sed -n 's/^[[:space:]]*rpt-advanced-management (>= \([^)]*\)).*/\1/p' "$GITHUB_WORKSPACE/$control")
+          dpkg --compare-versions "$floor" ge 0.1.0~alpha1-1
+          # EchoLink already brings the exact jitter package into bootstrap.
+          if ! compgen -G 'librptadv-jitter-adapter1_*.deb' >/dev/null; then
+            signed_download librptadv-jitter-adapter1
+          fi
+          jitter=(librptadv-jitter-adapter1_*.deb)
+          [[ ${#jitter[@]} == 1 && -f "${jitter[0]}" ]]
+          test "$(dpkg-deb -f "${jitter[0]}" Package)" = librptadv-jitter-adapter1
+          test "$(dpkg-deb -f "${jitter[0]}" Architecture)" = "$arch"
+          version=$(dpkg-deb -f "${jitter[0]}" Version)
+          dpkg --compare-versions "$version" ge 0.1.0~alpha29-1
+          mkdir "$temporary/management"
+          (
+            cd "$temporary/management"
+            signed_download rpt-advanced-management librptadv-product3 rpt-advanced-cli
+            verify_native rpt-advanced-management ge "$floor" usr/bin/rpt-advanced-store
+            verify_native librptadv-product3 eq "$version" "usr/lib/$multiarch/rpt_advanced/librptadv_product.so.3"
+            verify_native rpt-advanced-cli eq "$version" usr/bin/rpt-advanced-cli
+          )
+          cp -R "$temporary/management" .
+        fi
+        if [[ "${INSTALL_API_FIXTURE:-false}" == true || "${STAGE_API_RUNTIME:-false}" == true ]]; then
+          api_floor=$(python3 "$GITHUB_ACTION_PATH/api-fixture-floor.py" "$GITHUB_WORKSPACE/$control")
+          if [[ -n "$api_floor" ]]; then
+            mkdir "$temporary/api-fixture"
+            (
+              cd "$temporary/api-fixture"
+              signed_download rpt-advanced-api
+              verify_native rpt-advanced-api ge "$api_floor" usr/bin/rpt-advanced-api
+              dpkg-deb -x rpt-advanced-api_*.deb extracted
+              binary=extracted/usr/bin/rpt-advanced-api
+              test -f "$binary"
+              test ! -L "$binary"
+              test -x "$binary"
+            )
+            if [[ "${STAGE_API_RUNTIME:-false}" == true ]]; then
+              mkdir "$directory/api"
+              cp "$temporary/api-fixture"/rpt-advanced-api_*.deb "$directory/api/"
+            fi
+            if [[ "${INSTALL_API_FIXTURE:-false}" == true ]]; then
+              fixture=$(mktemp -d "$RUNNER_TEMP/rpt-api-fixture.XXXXXX")
+              cp "$temporary/api-fixture"/rpt-advanced-api_*.deb "$fixture/"
+              printf 'api_package=%s\n' "$fixture"/rpt-advanced-api_*.deb >> "$GITHUB_OUTPUT"
+            fi
+          fi
+        fi
+        apt-get "${options[@]}" download "${released_usb[@]}" \
+          librptadvremote1 librptadv-hamlib-adapter1 \
+          librptadv-rnnoise-adapter1 librptadv-rnnoise-adapter-dev librnnoise0
+        # Candidate radio sources need the released RNNoise development surface.
+        # Bootstrap uses the same signed index and retains the matching runtime pair.
+        mkdir -p "$directory/bootstrap"
+        cp librptadv-rnnoise-adapter1_*.deb librptadv-rnnoise-adapter-dev_*.deb \
+          librnnoise0_*.deb "$directory/bootstrap/"
+        if (( ${#released_usb[@]} == 0 )); then
+          # The source build also requires these two matching development/runtime pairs.
+          (cd bootstrap && apt-get "${options[@]}" download librptadvremote-dev librptadv-hamlib-adapter-dev)
+          cp librptadvremote1_*.deb librptadv-hamlib-adapter1_*.deb bootstrap/
+        fi
+    - name: Reuse exact released managed codec and IAX2 SDKs
+      id: managed-sdk
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        MANIFEST_PATH: ${{ inputs.manifest }}
+      run: |
+        set -euo pipefail
+        directory="$GITHUB_WORKSPACE/dependencies/packages"
+        if [[ ! -d "$directory/managed-signed" ]]; then
+          printf 'manifest=%s\n' "$MANIFEST_PATH" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        test -f "$MANIFEST_PATH"
+        architecture=$(dpkg --print-architecture)
+        case "$architecture" in amd64|arm64) ;; *) exit 1 ;; esac
+        for cohort in managed-signed managed-sdk-compat; do
+          (cd "$directory/$cohort" && sha256sum --strict --quiet -c SHA256SUMS)
+        done
+        repositories=(rptadv-codec-adapters)
+        if jq -e 'any(.[]; .repository == "librptadviax2")' "$MANIFEST_PATH" >/dev/null; then
+          repositories+=(librptadviax2)
+        else
+          for package in librptadv-iax2-client2 librptadv-iax2-client-dev; do
+            cohort=managed-signed
+            if [[ $package == *-dev ]]; then cohort=managed-sdk-compat; fi
+            cmp "$directory/${package}_"*.deb "$directory/$cohort/${package}_"*.deb
+            cp "$directory/${package}_"*.deb "$directory/bootstrap/"
+          done
+        fi
+        for repository in "${repositories[@]}"; do
+          entry=$(jq -ce --arg repository "$repository" '
+            [.[] | select(.repository == $repository)] |
+            if length == 1 then .[0] else error("missing or duplicate managed SDK pin") end
+          ' "$MANIFEST_PATH")
+          pin=$(jq -er 'select(keys == ["packages","repository","sha"]) | .sha |
+            select(test("^[0-9a-f]{40}$"))' <<< "$entry")
+          case "$repository" in
+            rptadv-codec-adapters)
+              expected='["librptadv-bcg729-gpl2-0","librptadv-codec-bcg7291","librptadv-codec-dev","librptadv-codec-dialogic1","librptadv-codec-ffmpeg1","librptadv-codec-g7111","librptadv-codec-gsm1","librptadv-codec-ilbc1","librptadv-codec-opus1","librptadv-codec-pcm1","librptadv-codec-spandsp1","librptadv-codec-speex1","librptadv-dialogic1","librptadv-ilbc2-2"]'
+              runtime=librptadv-codec-g7111
+              ;;
+            librptadviax2)
+              expected='["librptadv-iax2-client-dev","librptadv-iax2-client2"]'
+              runtime=librptadv-iax2-client2
+              ;;
+          esac
+          jq -e --argjson expected "$expected" '.packages | sort == $expected' <<< "$entry" >/dev/null
+          version=$(dpkg-deb -f "$directory/managed-signed/${runtime}_"*.deb Version)
+          [[ "$version" =~ ^0\.1\.0~alpha([0-9]+)(-1\.deb13)?$ ]]
+          tag="v0.1.0-alpha${BASH_REMATCH[1]}"
+          [[ $(gh api "repos/cpeter1207/$repository/commits/$tag" --jq .sha) == "$pin" ]]
+          metadata=$(gh api "repos/cpeter1207/$repository/releases/tags/$tag")
+          jq -e --arg tag "$tag" '.tag_name == $tag and .draft == false' <<< "$metadata" >/dev/null
+          while IFS= read -r package; do
+            case "$package" in
+              *-dev) cohort=managed-sdk-compat ;;
+              *) cohort=managed-signed ;;
+            esac
+            archives=("$directory/$cohort/${package}_"*_"$architecture".deb)
+            [[ ${#archives[@]} == 1 && -f "${archives[0]}" && ! -L "${archives[0]}" ]]
+            archive=${archives[0]}
+            [[ $(dpkg-deb -f "$archive" Package) == "$package" ]]
+            [[ $(dpkg-deb -f "$archive" Architecture) == "$architecture" ]]
+            asset_name=${archive##*/}
+            # GitHub normalizes the Debian version tilde to a dot in asset names.
+            asset_name=${asset_name//\~/.}
+            digest=$(jq -er --arg name "$asset_name" '
+              [.assets[] | select(.name == $name)] |
+              if length == 1 then .[0].digest else error("missing or ambiguous release asset") end |
+              select(test("^sha256:[0-9a-f]{64}$")) | ltrimstr("sha256:")
+            ' <<< "$metadata")
+            printf '%s  %s\n' "$digest" "$archive" | sha256sum --strict -c -
+            test ! -e "$directory/${archive##*/}"
+            cp "$archive" "$directory/"
+            cp "$archive" "$directory/bootstrap/"
+          done < <(jq -r '.packages[]' <<< "$entry")
+          printf 'Managed signed SDK %s %s matches exact source %s\n' "$repository" "$tag" "$pin"
+        done
+        filtered="$directory/.managed-candidate-dependencies.json"
+        test ! -e "$filtered"
+        jq 'map(select(.repository != "librptadviax2" and .repository != "rptadv-codec-adapters"))' "$MANIFEST_PATH" >"$filtered"
+        printf 'manifest=%s\n' "$filtered" >> "$GITHUB_OUTPUT"
+    - uses: cpeter1207/rptadv-shared-library-workflows/actions/install-candidate-dependencies@main
+      with:
+        manifest: ${{ steps.managed-sdk.outputs.manifest }}
+        package-directory: dependencies/packages
+        install: 'false'
+    - name: Remove temporary filtered dependency manifest
+      if: always()
+      shell: bash
+      run: rm -f -- "$GITHUB_WORKSPACE/dependencies/packages/.managed-candidate-dependencies.json"
+    - id: dependencies
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        INSTALL_PACKAGES: ${{ inputs.install }}
+        MANIFEST_PATH: ${{ inputs.manifest }}
+      run: |
+        set -euo pipefail
+        architecture=$(dpkg --print-architecture)
+        case "$architecture" in amd64|arm64) ;; *) exit 1 ;; esac
+        directory="$GITHUB_WORKSPACE/dependencies/packages"
+        mkdir -p "$directory"
+        for package in libusbradioplus-product1 libusbradioplus-product-dev; do
+          archives=("$directory/${package}_"*_"$architecture".deb)
+          [[ ${#archives[@]} == 1 && -f "${archives[0]}" ]]
+          dpkg --compare-versions "$(dpkg-deb -f "${archives[0]}" Version)" ge 0.1.0~alpha35-1.deb13
+        done
+        download() {
+          repository=$1 tag=$2 package=$3
+          if [[ $repository == rptadv-gpio-adapter ]] && compgen -G "$directory/${package}_*_$architecture.deb" >/dev/null; then
+            return
+          fi
+          if [[ $repository == librptadviax2 ]] && compgen -G "$directory/librptadv-iax2-client2_*_$architecture.deb" >/dev/null; then
+            return
+          fi
+          if compgen -G "$directory/librptadv-echo-ipc-dev_*_$architecture.deb" >/dev/null; then
+            case "$repository" in
+              librptadvctcss|librptadvdcs|librptadvdtmf|librptadvsquelch|rptadv-samplerate-adapter|rptadv-ffmpeg-adapter)
+                # Signed APT already supplied this package for the grouped cohort.
+                local pair=("$directory/${package}_"*"_$architecture.deb")
+                [[ ${#pair[@]} == 1 && -f ${pair[0]} ]]
+                return ;;
+            esac
+          fi
+          if [[ -f "$MANIFEST_PATH" ]] &&
+            jq -e --arg repository "$repository" 'any(.[]; .repository == $repository)' \
+              "$MANIFEST_PATH" >/dev/null; then return; fi
+          case "$repository" in
+            librptadvctcss|librptadvdcs|librptadvdtmf|librptadvsquelch|rptadv-samplerate-adapter)
+              tag="$repository%2F$tag"
+              repository=rpt-advanced-DSP ;;
+          esac
+          metadata=$(gh api "repos/cpeter1207/$repository/releases/tags/$tag")
+          asset=$(jq -er --arg package "$package" --arg architecture "$architecture" '
+            [.assets[] | select(.name | startswith($package + "_")) |
+              select(.name | endswith("_" + $architecture + ".deb"))] |
+            if length == 1 then .[0] else error("missing or ambiguous package asset") end
+          ' <<< "$metadata")
+          file="$directory/$(jq -r .name <<< "$asset")"
+          curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
+            "$(jq -r .browser_download_url <<< "$asset")" --output "$file"
+          printf '%s  %s\n' "$(jq -er '.digest | ltrimstr("sha256:")' <<< "$asset")" "$file" | sha256sum -c -
+        }
+        download rate_adjusting_pcm_ring v3.0.0-alpha2 librate-adjusting-pcm-ring3
+        download rate_adjusting_pcm_ring v3.0.0-alpha2 librate-adjusting-pcm-ring3-dev
+        download rptadv-samplerate-adapter v0.2.0-alpha.4 librptadv-samplerate-adapter2
+        download rptadv-samplerate-adapter v0.2.0-alpha.4 librptadv-samplerate-adapter-dev
+        download librptadviax2 v0.1.0-alpha5 librptadv-iax2-client1
+        download librptadviax2 v0.1.0-alpha5 librptadv-iax2-client-dev
+        download librptadvradio v0.1.0-alpha.10 librptadvradio5
+        download librptadvradio v0.1.0-alpha.10 librptadvradio-dev
+        download rptadv-gpio-adapter v0.1.0-alpha.4 librptadv-gpio-adapter1
+        download rptadv-gpio-adapter v0.1.0-alpha.4 librptadv-gpio-adapter-dev
+        for component in squelch ctcss dcs signaling tone morse dtmf template schedule; do
+          abi=1 tag=v0.1.0-alpha.2
+          case "$component" in
+            squelch|ctcss) abi=2 tag=v0.1.0-alpha.3 ;;
+            dtmf) tag=v0.1.0-alpha.5 ;;
+            schedule) tag=v0.1.0-alpha.1 ;;
+          esac
+          download "librptadv$component" "$tag" "librptadv${component}${abi}"
+          download "librptadv$component" "$tag" "librptadv${component}-dev"
+        done
+        if [[ "$INSTALL_PACKAGES" == true ]]; then
+          apt-get update
+          packages=("$directory"/*.deb)
+          if [[ -d "$directory/media-sdk" ]]; then
+            packages+=("$directory/media-sdk"/*.deb)
+          fi
+          if [[ -d "$directory/management" ]]; then
+            packages+=("$directory/management"/*.deb)
+          fi
+          # Native Rust dependencies may link OpenSSL and systemd.
+          # Honor the source's declared SDK in the same signed Debian transaction.
+          if [[ -n "${MANIFEST_PATH:-}" ]]; then
+            control="$GITHUB_WORKSPACE/$(dirname -- "$MANIFEST_PATH")/../debian/control"
+            if [[ -f "$control" ]]; then
+              build_depends=$(awk '/^Build-Depends:/ { ongoing = 1; sub(/^Build-Depends:[[:space:]]*/, " "); print; next } !/^[[:space:]]/ { ongoing = 0 } ongoing { print }' "$control")
+              for sdk in libssl-dev libsystemd-dev; do
+                if grep -Eq "(^|[[:space:],])$sdk([[:space:],(:]|$)" <<< "$build_depends"; then
+                  packages+=("$sdk")
+                fi
+              done
+            fi
+          fi
+          DEBIAN_FRONTEND=noninteractive apt-get install --reinstall --allow-downgrades -y "${packages[@]}"
+          ldconfig
+        fi
+        printf 'package_directory=%s\n' "$directory" >> "$GITHUB_OUTPUT"
+    - name: Install signed controller fixture API
+      if: steps.signed.outputs.api_package != ''
+      shell: bash
+      env:
+        API_PACKAGE: ${{ steps.signed.outputs.api_package }}
+      run: |
+        set -euo pipefail
+        trap 'rm -rf -- "$(dirname -- "$API_PACKAGE")"' EXIT
+        # Match debian/rpt-advanced.postinst without installing the station
+        # package or running its udev hooks in this disposable job.
+        if ! getent passwd rpt-advanced >/dev/null; then
+          if ! command -v adduser >/dev/null; then
+            DEBIAN_FRONTEND=noninteractive apt-get install --no-remove --no-install-recommends -y adduser
+          fi
+          adduser --system --group --home /var/lib/rpt-advanced \
+            --no-create-home --shell /usr/sbin/nologin rpt-advanced
+        fi
+        DEBIAN_FRONTEND=noninteractive apt-get install --no-remove --no-install-recommends -y "$API_PACKAGE"
+        test -x /usr/bin/rpt-advanced-api

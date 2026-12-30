@@ -1,0 +1,17 @@
+name: Private diagnostic resume-registrar-evidence
+on:
+  workflow_call:
+permissions:
+  contents: read
+  actions: read
+jobs:
+  diagnostic:
+    if: github.event.repository.private
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    container: ghcr.io/cpeter1207/rpt-advanced-quality-debian13@sha256:c3800ed0094d0d01284b70481d3189a76044042b2900594115db2e2a41f2d0fa
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/resume-registrar-evidence

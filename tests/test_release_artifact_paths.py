@@ -89,7 +89,7 @@ class ReleaseArtifactPaths(unittest.TestCase):
     def test_index_dispatch_follows_published_release(self):
         publication = WORKFLOW.index('gh release create "$TAG"')
         dispatch = WORKFLOW.index(
-            "USBRadioPlus-Workflows/actions/dispatch-package-index@main"
+            "rptadv-shared-library-workflows/actions/dispatch-package-index@main"
         )
         self.assertLess(publication, dispatch)
         self.assertIn("APT_INDEX_DISPATCH_TOKEN:", WORKFLOW)

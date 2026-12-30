@@ -60,7 +60,7 @@ jobs:
           logout: false
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: cpeter1207/rpt-advanced-web-console-workflows/.github/actions/browser@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/browser@main
         with:
           target: ${{ matrix.browser }}
           image: ghcr.io/${{ github.repository_owner }}/rpt-advanced-web-console-quality-${{ matrix.browser }}:latest
@@ -91,7 +91,7 @@ jobs:
           test "$(uname -s)" = Darwin
           test "$(uname -m)" = arm64
           sudo -n /usr/bin/safaridriver --enable
-      - uses: cpeter1207/rpt-advanced-web-console-workflows/.github/actions/browser@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/browser@main
         env:
           DEVELOPER_DIR: /Applications/Xcode_26.2.app/Contents/Developer
         with:

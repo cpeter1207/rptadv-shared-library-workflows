@@ -41,14 +41,14 @@ jobs:
           fi
           cp "${{ inputs.standard-debian && 'component-tools/tools/standard-component-release.sh' || 'tools/component-release.sh' }}" "$RUNNER_TEMP/stage-component.sh"
           git checkout --detach "refs/tags/$COMPONENT_TAG"
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@25dd4951cf001fc4c72377de43237194ae27521f
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/collect-qualified-component@4fcfc25559f2c16c90f6f77cb651c14736882e8e
         with:
           tag: ${{ env.COMPONENT_TAG }}
       - name: Verify and stage selected package assets
         run: |
           for arch in amd64 arm64; do (cd "$arch" && sha256sum --strict -c SHA256SUMS); done
           GITHUB_REF_NAME=$COMPONENT_TAG bash "$RUNNER_TEMP/stage-component.sh"
-      - uses: cpeter1207/rpt_advanced-workflows/.github/actions/image-release-manifest@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
         with:
           asset-directory: release
           repository: ${{ github.repository }}

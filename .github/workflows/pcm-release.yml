@@ -1,0 +1,175 @@
+name: Verified shared-library release
+
+on:
+  workflow_call:
+    inputs:
+      code_ref:
+        description: Immutable merged production revision to release.
+        type: string
+        required: true
+      tag:
+        description: Release tag.
+        type: string
+        required: true
+      samplerate_adapter_repository:
+        description: Repository that publishes the required samplerate-adapter Debian packages.
+        type: string
+        required: false
+        default: cpeter1207/rpt-advanced-DSP
+      samplerate_adapter_tag:
+        description: Immutable samplerate-adapter ABI 2 release used by the ABI 3 ring.
+        type: string
+        required: false
+        default: rptadv-samplerate-adapter/v0.2.0-alpha.4
+    secrets:
+      APT_INDEX_DISPATCH_TOKEN:
+        required: true
+      IMAGE_BUILD_DISPATCH_TOKEN:
+        required: false
+
+permissions:
+  actions: read
+  checks: read
+  pull-requests: read
+  contents: write
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+jobs:
+  source-revision:
+    outputs:
+      run-id: ${{ steps.qualified.outputs.run-id }}
+    name: Verify merged Debian 13 source revision
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: main
+          fetch-depth: 0
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@6779735f86c6af4f57d6ec909a08b1d11ec3a5ae
+        id: qualified
+        with:
+          tag: ${{ inputs.tag }}
+      - name: Require validated main revision, semantic tag, and matching Debian version
+        env:
+          HEAD_SHA: ${{ steps.qualified.outputs.head }}
+          CODE_REF: ${{ inputs.code_ref }}
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]
+          code_commit="$(git rev-parse "$CODE_REF^{commit}")"
+          test "$code_commit" = "$(git rev-parse "$TAG^{commit}")"
+          git merge-base --is-ancestor "$code_commit" origin/main
+
+          checks="$(gh api --paginate \
+            "repos/$GITHUB_REPOSITORY/commits/$HEAD_SHA/check-runs?per_page=100" |
+            jq -s '[.[].check_runs[]]')"
+          jq -e '
+            [.[] | select(.name | endswith("Required quality gate"))] | sort_by(.id) | last |
+            .status == "completed" and .conclusion == "success"
+          ' <<< "$checks"
+
+          release_version="${TAG#v}"
+          case "$release_version" in
+            *-*)
+              release_base="${release_version%%-*}"
+              release_prerelease="${release_version#*-}"
+              normalized_upstream="${release_base}~${release_prerelease//./}"
+              ;;
+            *) normalized_upstream="$release_version" ;;
+          esac
+
+          changelog="$(mktemp)"
+          trap 'rm -f "$changelog"' EXIT
+          git show "$code_commit:debian/changelog" > "$changelog"
+          debian_version="$(dpkg-parsechangelog -l"$changelog" -S Version)"
+          debian_without_epoch="${debian_version#*:}"
+          debian_upstream="${debian_without_epoch%-*}"
+          test "$normalized_upstream" = "$debian_upstream"
+
+  publish:
+    needs: source-revision
+    name: Publish GitHub release
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.code_ref }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: pcm-release-*
+          path: retained
+          run-id: ${{ needs.source-revision.outputs.run-id }}
+          github-token: ${{ github.token }}
+      - name: Verify and stage qualified assets
+        id: stage-release
+        env:
+          TAG: ${{ inputs.tag }}
+          PROVIDER: ${{ inputs.samplerate_adapter_repository }}
+          PROVIDER_TAG: ${{ inputs.samplerate_adapter_tag }}
+        run: |
+          set -euo pipefail
+          tree=$(git rev-parse 'HEAD^{tree}')
+          version=$(dpkg-parsechangelog -S Version)
+          source="rate-adjusting-pcm-ring-${TAG#v}.tar.gz"
+          mkdir release
+          for arch in amd64 arm64; do
+            dir="retained/pcm-release-$arch"
+            (cd "$dir" && sha256sum --strict --check SHA256SUMS)
+            test "$(cat "$dir/source-tree")" = "$tree"
+            printf '%s\n' "$PROVIDER" "$PROVIDER_TAG" | cmp - "$dir/samplerate-provider"
+            cp "$dir/rate-adjusting-pcm-ring-$TAG-debian13-$arch.tar.gz" release/
+            for pkg in librate-adjusting-pcm-ring3 librate-adjusting-pcm-ring3-dev; do
+              file="${pkg}_${version}_${arch}.deb"
+              cp "$dir/$file" "release/${file//\~/.}"
+            done
+          done
+          cp "retained/pcm-release-amd64/$source" release/
+          echo "source-archive=$source" >> "$GITHUB_OUTPUT"
+      - name: Prepare the SD image release manifest
+        id: image-manifest
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/image-release-manifest@main
+        with:
+          asset-directory: release
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          tag: ${{ inputs.tag }}
+          source-archive: ${{ steps.stage-release.outputs.source-archive }}
+      - name: Publish release artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          prerelease=()
+          case "$TAG" in
+            *-*) prerelease=(--prerelease) ;;
+          esac
+          gh release create "$TAG" release/*.tar.gz release/*.deb release/release-manifest.json \
+            --generate-notes --title "$TAG" "${prerelease[@]}"
+      - name: Notify the SD image builder
+        continue-on-error: true
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/dispatch-image-release@main
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          tag: ${{ inputs.tag }}
+          manifest-sha256: ${{ steps.image-manifest.outputs.manifest-sha256 }}
+          token: ${{ secrets.IMAGE_BUILD_DISPATCH_TOKEN }}
+
+  notify-package-index:
+    needs: publish
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+    steps:
+      - name: Notify USBRadioPlus after release publication
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
+        with:
+          package-repository: cpeter1207/rate_adjusting_pcm_ring
+          package-tag: ${{ inputs.tag }}
+          samplerate-adapter-tag: ${{ inputs.samplerate_adapter_tag }}
+          token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}

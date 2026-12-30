@@ -1,0 +1,91 @@
+name: Publish EchoLink quality image
+on:
+  push:
+    paths:
+      - .github/workflows/echo-images.yml
+      - support/echo/containers/quality.Dockerfile
+      - support/echo/tests/jitter-delays.c
+  workflow_dispatch:
+permissions:
+  contents: read
+  packages: write
+concurrency:
+  group: echolink-quality-image-publication
+  cancel-in-progress: false
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: 24a050878a4794138e0ecad346a63e7eca3d4292
+          path: jitter-source
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        if: github.ref == 'refs/heads/main'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@v7
+        with:
+          context: support/echo
+          file: support/echo/containers/quality.Dockerfile
+          platforms: linux/${{ matrix.arch }}
+          build-contexts: jitter=jitter-source
+          load: true
+          tags: ghcr.io/cpeter1207/rptadv-echolink-quality-debian13:${{ github.sha }}-${{ matrix.arch }}
+      - name: Verify native codec and jitter providers
+        env:
+          IMAGE: ghcr.io/cpeter1207/rptadv-echolink-quality-debian13:${{ github.sha }}-${{ matrix.arch }}
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          docker run --rm --cpus=2 --memory=4g --pids-limit=256 --label rptadv.echolink-test=true -v "$PWD:/project:ro" -e ARCH "$IMAGE" sh -ec '
+            test "$(dpkg --print-architecture)" = "$ARCH"
+            test -f /usr/include/rptadv-codec/rptadv_codec.h
+            library=/usr/lib/$(gcc -print-multiarch)
+            test -f "$library/librptadv_codec_gsm.so.1"
+            test -f "$library/librptadv_codec_speex.so.1"
+            test -f "$library/rpt_advanced/librptadv_jitter_adapter.so.1"
+            ldd "$library/librptadv_codec_gsm.so.1" > /tmp/provider-links
+            ldd "$library/librptadv_codec_speex.so.1" >> /tmp/provider-links
+            ldd "$library/rpt_advanced/librptadv_jitter_adapter.so.1" >> /tmp/provider-links
+            cc -std=c11 -Wall -Wextra -Werror -I/project/jitter-source/rust/jitter-adapter/include \
+              /project/support/echo/tests/jitter-delays.c "$library/rpt_advanced/librptadv_jitter_adapter.so.1" -o /tmp/jitter-delays
+            LD_LIBRARY_PATH="$library/rpt_advanced" /tmp/jitter-delays
+            ! grep -F "not found" /tmp/provider-links
+          '
+      - name: Publish verified native image
+        if: github.ref == 'refs/heads/main'
+        run: docker push "ghcr.io/cpeter1207/rptadv-echolink-quality-debian13:${{ github.sha }}-${{ matrix.arch }}"
+      - name: Remove project-owned test containers
+        if: always()
+        run: docker ps -aq --filter label=rptadv.echolink-test=true | xargs -r docker rm -f
+  publish:
+    if: github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish verified architecture manifest
+        env:
+          IMAGE: ghcr.io/cpeter1207/rptadv-echolink-quality-debian13
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:${{ github.sha }}-amd64" "$IMAGE:${{ github.sha }}-arm64"

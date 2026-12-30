@@ -41,7 +41,7 @@ jobs:
             --jq '.check_runs | any(.name == "quality / Required quality gate" and .conclusion == "success")' | grep -qx true
       - uses: actions/checkout@v7
         with:
-          repository: cpeter1207/rpt_advanced-workflows
+          repository: cpeter1207/rptadv-shared-library-workflows
           path: workflow-tools
       - name: Generate source-owned documentation
         env:

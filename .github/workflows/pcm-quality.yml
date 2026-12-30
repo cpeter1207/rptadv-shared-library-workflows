@@ -1,0 +1,254 @@
+name: Required quality
+
+on:
+  workflow_call:
+    inputs:
+      fast_only:
+        description: Run only formatting, lint, and static analysis for a push.
+        type: boolean
+        required: false
+        default: false
+      code_ref:
+        description: Exact production revision to validate; empty uses the caller revision.
+        type: string
+        required: false
+        default: ''
+      workflow_support_ref:
+        description: Use the matching companion revision when testing an isolated workflow change.
+        type: string
+        required: false
+        default: main
+      samplerate_adapter_repository:
+        description: Repository that publishes the required samplerate-adapter Debian packages.
+        type: string
+        required: false
+        default: cpeter1207/rpt-advanced-DSP
+      samplerate_adapter_tag:
+        description: Released samplerate adapter; a source pin must match its exact commit.
+        type: string
+        required: false
+        default: rptadv-samplerate-adapter/v0.2.0-alpha.4
+
+permissions:
+  contents: read
+
+jobs:
+  independent:
+    name: Platform-independent checks
+    runs-on: ubuntu-24.04
+    outputs:
+      use_release: ${{ steps.samplerate-source.outputs.use_release }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.code_ref || github.sha }}
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-shared-library-workflows
+          ref: ${{ inputs.workflow_support_ref == 'main' && '6779735f86c6af4f57d6ec909a08b1d11ec3a5ae' || inputs.workflow_support_ref }}
+          path: .workflow-support
+      - name: Match the published samplerate release to the candidate source pin
+        id: samplerate-source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ADAPTER_REPO: ${{ inputs.samplerate_adapter_repository }}
+          ADAPTER_TAG: ${{ inputs.samplerate_adapter_tag }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          manifest=.github/dependencies.json
+          use_release=false
+          if [[ ! -f "$manifest" ]]; then
+            use_release=true
+          elif pin=$(jq -er --arg repo "$ADAPTER_REPO" --arg name "${ADAPTER_REPO##*/}" '
+            select(length == 1) | .[0] |
+            select(.repository == $repo or .repository == $name) |
+            select((.packages | sort) == ["librptadv-samplerate-adapter-dev", "librptadv-samplerate-adapter2"]) |
+            .sha | select(test("^[0-9a-f]{40}$"))
+          ' "$manifest") &&
+            release_commit=$(gh api "repos/$ADAPTER_REPO/commits/$ADAPTER_TAG" --jq .sha) &&
+            [[ "$pin" == "$release_commit" ]] &&
+            [[ "$(gh api "repos/$ADAPTER_REPO/releases/tags/$ADAPTER_TAG" --jq '.draft | not')" == true ]]; then
+            use_release=true
+          fi
+          printf 'use_release=%s\n' "$use_release" >> "$GITHUB_OUTPUT"
+      - name: Build explicitly pinned candidate adapter
+        if: steps.samplerate-source.outputs.use_release != 'true'
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-candidate-dependencies@main
+        with:
+          package-directory: build/samplerate-adapter-debs
+          install: 'false'
+      - name: Download the released samplerate adapter packages
+        if: steps.samplerate-source.outputs.use_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          .workflow-support/scripts/fetch-samplerate-adapter-debs.sh
+          '${{ inputs.samplerate_adapter_repository }}'
+          '${{ inputs.samplerate_adapter_tag }}'
+          amd64
+          build/samplerate-adapter-debs
+      - name: Build the disposable Rust quality image
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-independent
+        run: |
+          docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+          DOCKER_BUILDKIT=1 make SAMPLERATE_ADAPTER_DEB_DIR="$PWD/build/samplerate-adapter-debs" \
+            QUALITY_IMAGE="$QUALITY_IMAGE" quality-image
+          echo "QUALITY_IMAGE=$QUALITY_IMAGE" >> "$GITHUB_ENV"
+      - name: Check formatting, analysis, and documentation concurrently
+        env:
+          FAST_ONLY: ${{ inputs.fast_only }}
+        run: |
+          if [ "$FAST_ONLY" = true ]; then
+            RPTADV_CONTAINER_PULL=0 sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+              make -j2 lint static-analysis
+          else
+            RPTADV_CONTAINER_PULL=0 sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+              make -j3 quality
+          fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ !inputs.fast_only }}
+        with:
+          name: doxygen-html
+          path: build/doxygen/html
+          if-no-files-found: error
+      - name: Remove the disposable quality image
+        if: always()
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-independent
+        run: docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+
+  platforms:
+    if: ${{ !inputs.fast_only }}
+    needs: independent
+    name: Debian 13 ${{ matrix.arch }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rate_adjusting_pcm_ring
+          ref: ${{ inputs.code_ref || github.sha }}
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rptadv-shared-library-workflows
+          ref: ${{ inputs.workflow_support_ref == 'main' && '6779735f86c6af4f57d6ec909a08b1d11ec3a5ae' || inputs.workflow_support_ref }}
+          path: .workflow-support
+      - name: Verify native target architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+      - name: Build explicitly pinned candidate adapter
+        if: needs.independent.outputs.use_release != 'true'
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-candidate-dependencies@main
+        with:
+          package-directory: build/samplerate-adapter-debs
+          install: 'false'
+      - name: Download the released samplerate adapter packages
+        if: needs.independent.outputs.use_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          .workflow-support/scripts/fetch-samplerate-adapter-debs.sh
+          '${{ inputs.samplerate_adapter_repository }}'
+          '${{ inputs.samplerate_adapter_tag }}'
+          '${{ matrix.arch }}'
+          build/samplerate-adapter-debs
+      - name: Build the disposable Rust quality image
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-${{ matrix.arch }}
+        run: |
+          docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+          DOCKER_BUILDKIT=1 make SAMPLERATE_ADAPTER_DEB_DIR="$PWD/build/samplerate-adapter-debs" \
+            QUALITY_IMAGE="$QUALITY_IMAGE" quality-image
+          echo "QUALITY_IMAGE=$QUALITY_IMAGE" >> "$GITHUB_ENV"
+      - name: Build, test, package, and stage installation
+        run: |
+          if [ "${{ matrix.arch }}" = amd64 ]; then
+            RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=1 \
+              sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+              env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
+              make platform-verify
+          else
+            RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=1 \
+              sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+              env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
+              make all test install-check debian-package-check autopkgtest distcheck
+          fi
+      - name: Retain the checked PCM release assets
+        if: needs.independent.outputs.use_release == 'true' && github.event_name == 'pull_request'
+        env:
+          ARCH: ${{ matrix.arch }}
+          PROVIDER: ${{ inputs.samplerate_adapter_repository }}
+          PROVIDER_TAG: ${{ inputs.samplerate_adapter_tag }}
+        run: bash .workflow-support/scripts/retain-pcm-release.sh "$ARCH" "$PROVIDER" "$PROVIDER_TAG"
+      - uses: actions/upload-artifact@v7
+        if: needs.independent.outputs.use_release == 'true' && github.event_name == 'pull_request'
+        with:
+          name: pcm-release-${{ matrix.arch }}
+          path: qualified/
+          if-no-files-found: error
+          compression-level: 0
+      - uses: actions/upload-artifact@v7
+        if: success() && matrix.arch == 'amd64'
+        with:
+          name: coverage-debian13-amd64
+          path: build/coverage
+          if-no-files-found: error
+      - name: Remove the disposable quality image
+        if: always()
+        env:
+          QUALITY_IMAGE: rate-adjusting-pcm-ring-quality:${{ github.run_id }}-${{ matrix.arch }}
+        run: docker image rm --force "$QUALITY_IMAGE" 2>/dev/null || true
+
+  required:
+    name: Required quality gate
+    if: ${{ always() && !inputs.fast_only }}
+    needs: [independent, platforms]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require all checks
+        env:
+          INDEPENDENT: ${{ needs.independent.result }}
+          PLATFORMS: ${{ needs.platforms.result }}
+        run: test "$INDEPENDENT" = success && test "$PLATFORMS" = success
+
+  documentation:
+    if: >-
+      !inputs.fast_only &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
+    needs: required
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: doxygen-html
+          path: public
+      - uses: actions/configure-pages@v6
+        with:
+          enablement: true
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: public
+      - uses: actions/deploy-pages@v5
+        id: publish
