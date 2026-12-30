@@ -16,7 +16,7 @@ jobs:
       - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
         with:
           component: controller
-          lane: ${{ matrix.task || 'independent' }}
+          lane: independent
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
@@ -50,7 +50,7 @@ jobs:
       - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
         with:
           component: controller
-          lane: ${{ matrix.task || 'independent' }}
+          lane: ${{ matrix.task }}
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
