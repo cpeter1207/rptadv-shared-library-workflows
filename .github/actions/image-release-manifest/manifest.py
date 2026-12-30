@@ -29,7 +29,10 @@ def valid_tag(repository, tag):
             "librptadvctcss librptadvdcs librptadvdtmf librptadvsquelch "
             "rptadv-ffmpeg-adapter rptadv-samplerate-adapter rptadv-rnnoise-adapter".split()
         ),
-        "cpeter1207/rpt-advanced-network-services": ("asl", "echolink", "phone", "webrtc"),
+        "cpeter1207/rpt-advanced-network-services": (
+            "asl", "echolink", "phone", "webrtc", "librptadvecholink", "librptadviax2",
+            "rpt-advanced-resolver-adapter", "rptadv-sip-adapter",
+        ),
     }
     if repository in groups:
         component, _, version = tag.partition("/")

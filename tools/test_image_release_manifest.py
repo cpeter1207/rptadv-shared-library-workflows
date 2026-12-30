@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import runpy
 import subprocess
 import tempfile
 import unittest
@@ -14,6 +15,13 @@ SUBJECT = (
 
 class ImageManifestTest(unittest.TestCase):
     """Publish exact package fields and real corresponding source digests."""
+
+    def test_scoped_provider_tags(self):
+        valid_tag = runpy.run_path(str(SUBJECT))["valid_tag"]
+        publisher = "cpeter1207/rpt-advanced-network-services"
+        for unit in ("librptadvecholink", "librptadviax2", "rpt-advanced-resolver-adapter", "rptadv-sip-adapter"):
+            self.assertTrue(valid_tag(publisher, f"{unit}/v0.1.0"))
+        self.assertFalse(valid_tag(publisher, "other/v0.1.0"))
 
     def test_real_debian_metadata_and_source_archive(self):
         with tempfile.TemporaryDirectory() as root:
