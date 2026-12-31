@@ -3,6 +3,10 @@ name: Required quality
 on:
   workflow_call:
     inputs:
+      reuse-debian-library:
+        description: Exercise the same native library built by the Debian package check
+        type: boolean
+        default: false
       source-directory:
         description: Component subtree in the grouped repository
         type: string
@@ -193,7 +197,14 @@ jobs:
         env:
           QUALITY_IMAGE: ${{ steps.compiler.outputs.image }}
         run: |
-          if [ "${{ matrix.arch }}" = amd64 ]; then
+          if [ "${{ inputs.reuse-debian-library }}" = true ]; then
+            extra=()
+            if [ "${{ matrix.arch }}" = amd64 ]; then extra+=(EXTRA_QUALITY_TARGETS=coverage); fi
+            RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=1 \
+              sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+              env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
+              make qualified-platform "${extra[@]}"
+          elif [ "${{ matrix.arch }}" = amd64 ]; then
             RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=1 \
               sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
               env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
