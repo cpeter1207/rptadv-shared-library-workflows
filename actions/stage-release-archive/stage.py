@@ -480,6 +480,9 @@ def action_output(key, value):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
+    identity = commands.add_parser("check-identity")
+    identity.add_argument("--repository", required=True)
+    identity.add_argument("--tag", required=True)
     resolve = commands.add_parser("resolve")
     resolve.add_argument("--repository", default="")
     resolve.add_argument("--tag", default="")
@@ -493,6 +496,9 @@ def main():
     stage.add_argument("--fingerprint", required=True)
     stage.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
+    if args.command == "check-identity":
+        component_owner(args.repository, args.tag)
+        return
     if args.command == "resolve":
         cohort = (resolve_pair(args.repository, args.tag, args.watchdog_tag)
                   if args.repository or args.tag or args.watchdog_tag else resolve_cohort())
