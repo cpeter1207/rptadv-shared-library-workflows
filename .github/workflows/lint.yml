@@ -40,7 +40,7 @@ jobs:
           trap 'rm -rf -- "$workspace"' EXIT
           mkdir "$workspace/source"
           git -C "$workspace/source" init -q
-          git -C "$workspace/source" fetch -q --depth=1 https://github.com/cpeter1207/librptadvradio.git 83c715249516b176fca0297bffb2b145e98c8d27
+          git -C "$workspace/source" fetch -q --depth=1 https://github.com/cpeter1207/rpt-advanced-hardware.git 83c715249516b176fca0297bffb2b145e98c8d27
           git -C "$workspace/source" checkout -q --detach FETCH_HEAD
           test "$(git -C "$workspace/source" rev-parse HEAD)" = 83c715249516b176fca0297bffb2b145e98c8d27
           test "$(git -C "$workspace/source" rev-parse 'HEAD^{tree}')" = 6826b763ee1a842690bc9566a2aff435766abf43
