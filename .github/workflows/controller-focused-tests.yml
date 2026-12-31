@@ -67,6 +67,9 @@ jobs:
           export LIBRARY_PATH="$PWD/target/release${LIBRARY_PATH:+:$LIBRARY_PATH}"
           export LD_LIBRARY_PATH="$PWD/build${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export RPT_ADVANCED_LIBDIR="$PWD/build"
+          if [[ -f /usr/include/rptadv_gateway_pcm_v1.h ]]; then
+            export RPTADV_GATEWAY_PCM_INCLUDE=/usr/include
+          fi
           case "$CHECK" in
             integration) env -u RPT_ADVANCED_LIBDIR make integration ;;
             preflight) make -j2 lint static-analysis ;;
