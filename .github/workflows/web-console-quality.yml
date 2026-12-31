@@ -63,6 +63,19 @@ jobs:
           fi
           set -- ../rpt-advanced-console_*_all.deb
           test "$#" -eq 1
+          # Install the released operator manual before configuring consoles that require it.
+          if dpkg-deb -f "$1" Depends | grep -qw rpt-advanced-doc; then
+            manual="$RUNNER_TEMP/rpt-advanced-doc.deb"
+            node --input-type=module -e '
+              import { writeFile } from "node:fs/promises";
+              const url = "https://github.com/cpeter1207/rpt_advanced/releases/download/rpt-advanced-doc%2Fv1.0.2/rpt-advanced-doc_1.0.2-1_all.deb";
+              const response = await fetch(url);
+              if (!response.ok) throw new Error("Manual download failed: " + response.status);
+              await writeFile(process.argv[1], new Uint8Array(await response.arrayBuffer()));
+            ' "$manual"
+            echo "5e746124ad47f14430cd299dfac49504c48946da879fa29a460f236b514536ac  $manual" | sha256sum -c -
+            dpkg --install "$manual"
+          fi
           dpkg --install "$1"
           python3 tests/test_console_package.py --installed
           if [ "$ARCH" = amd64 ]; then
