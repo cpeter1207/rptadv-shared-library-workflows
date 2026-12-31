@@ -172,6 +172,8 @@ runs:
             fi
           }
           for specification in \
+            'rpt-advanced-jitter-adapter librptadv-system-jitter1 librptadv-system-jitter-dev librptadv_jitter_adapter.so.1 rptadv-system-jitter/rptadv_jitter_adapter.h' \
+            'rpt-advanced-resolver-adapter librptadv-system-resolver1 librptadv-system-resolver-dev librptadv_resolver_adapter.so.1 rptadv-system-resolver/rptadv_resolver_adapter.h' \
             'librptadvradio librptadvradio5 librptadvradio-dev librptadvradio.so.5 rptadvradio/rptadvradio.h' \
             'librptadvschedule librptadvschedule1 librptadvschedule-dev librptadvschedule.so.1 rptadvschedule/rptadvschedule.h' \
             'librptadvtemplate librptadvtemplate1 librptadvtemplate-dev librptadvtemplate.so.1 rptadvtemplate/rptadvtemplate.h' \
