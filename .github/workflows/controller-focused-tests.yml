@@ -22,6 +22,7 @@ on:
           - rptadv-jitter-adapter
           - rptadv-file-adapter
           - rptadv-speech-adapter
+          - rptadv-private-phone-host
         default: rpt-advanced-core
       test_filter:
         description: Optional Rust test name or module path; empty runs the package tests.
@@ -47,7 +48,7 @@ jobs:
           [[ "$CODE_REF" =~ ^[0-9a-f]{40}$ ]]
           [[ "$TEST_FILTER" =~ ^[A-Za-z0-9_:]*$ ]]
           case "$CHECK" in tests|preflight|rustdoc|coverage|integration) ;; *) exit 1 ;; esac
-          case "$PACKAGE" in rpt-advanced-core|rptadv-product|rpt-advanced-standalone|rptadv-jitter-adapter|rptadv-file-adapter|rptadv-speech-adapter) ;; *) exit 1 ;; esac
+          case "$PACKAGE" in rpt-advanced-core|rptadv-product|rpt-advanced-standalone|rptadv-jitter-adapter|rptadv-file-adapter|rptadv-speech-adapter|rptadv-private-phone-host) ;; *) exit 1 ;; esac
       - uses: actions/checkout@v7
         with:
           repository: cpeter1207/rpt_advanced
@@ -91,7 +92,7 @@ jobs:
               if [[ "$PACKAGE" != rpt-advanced-core ]]; then make rust-build; fi
               selected=$(cargo test --locked -p "$PACKAGE" "$TEST_FILTER" -- --list)
               grep -q ': test$' <<< "$selected"
-              cargo test --locked -p "$PACKAGE" "$TEST_FILTER"
+              RUST_BACKTRACE=1 cargo test --locked -p "$PACKAGE" "$TEST_FILTER"
               ;;
           esac
       - uses: actions/upload-artifact@v7
