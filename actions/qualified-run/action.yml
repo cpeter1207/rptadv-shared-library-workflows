@@ -2,8 +2,8 @@ name: Find the qualified pull request run
 description: Verify the tagged main revision and locate its successful pull request quality run.
 inputs:
   tag:
-    required: true
-    description: Existing release tag
+    default: ''
+    description: Existing release tag, or empty for the main push being checked
   workflow:
     description: Quality workflow that verified this independently releasable component
     default: quality.yml
