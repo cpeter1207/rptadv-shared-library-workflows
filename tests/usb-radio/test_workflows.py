@@ -168,7 +168,7 @@ apt-get() {
 
     def test_release_stages_and_checks_split_product_packages(self):
         source = (ROOT / ".github/workflows/radio-usb-packages.yml").read_text()
-        build = source.split("      - name: Build USBRadioPlus", 1)[1].split(
+        build = source.split("      - name: Stage USBRadioPlus", 1)[1].split(
             "      - uses: actions/upload-artifact", 1
         )[0]
         self.assertIn("../libusbradioplus-product1_*.deb", build)
@@ -287,7 +287,8 @@ apt-get() {
             "Install ASL3 repository and package tools",
             "Install manually published Debian 12 dependencies",
             "Install RNNoise companion packages",
-            "Build USBRadioPlus integration and product packages",
+            "Restore qualified Debian 13 packages for an ordinary release",
+            "Stage USBRadioPlus integration and product packages",
         ):
             with self.subTest(step=step):
                 match = re.search(
