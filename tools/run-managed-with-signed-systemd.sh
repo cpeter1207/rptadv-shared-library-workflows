@@ -72,8 +72,8 @@ cd "$workspace"
 echo MANAGED_STAGE_REVIEW
 # Preserve the controller's script name, arguments and EXIT cleanup. Report only
 # numeric locations, including the caller when a shared property check fails.
-# shellcheck disable=SC2016 # References belong to the inner bash.
 status=0
+# shellcheck disable=SC2016 # References belong to the inner bash.
 /bin/bash -c '
     set -E
     report_failure() {
