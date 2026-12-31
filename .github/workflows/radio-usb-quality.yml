@@ -105,6 +105,10 @@ jobs:
         uses: cpeter1207/rptadv-shared-library-workflows/actions/install-rnnoise-packages@main
       - name: Build and install the integration and product Debian packages
         run: |
+          version=$(cat VERSION)
+          test "$(dpkg-parsechangelog -S Version)" = "$version-1"
+          sed -i '1s/-1) UNRELEASED;/-1.deb13) trixie;/' debian/changelog
+          test "$(dpkg-parsechangelog -S Version)" = "$version-1.deb13"
           DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -b -us -uc
           lintian --fail-on error ../usbradioplus_*.changes
           DEBIAN_FRONTEND=noninteractive apt-get install -y ../usbradioplus_*.deb \
@@ -121,6 +125,29 @@ jobs:
           sha256sum -c /tmp/usbradioplus-tested-module.sha256
           sh tests/container-smoke-test.sh
 
+      - name: Retain tested Debian packages for archive publication
+        shell: bash
+        run: |
+          set -euo pipefail
+          stage="$RUNNER_TEMP/qualified-radio-debs"
+          mkdir "$stage"
+          architecture=$(dpkg --print-architecture)
+          version="$(cat VERSION)-1.deb13"
+          shopt -s nullglob
+          for package in ../usbradioplus_*.deb ../usbradioplus-tune_*.deb \
+            ../libusbradioplus-product{1,-dev}_*.deb ../{usbradioplus,usbradioplus-tune,libusbradioplus-product1}-dbgsym_*.deb; do
+            test "$(dpkg-deb -f "$package" Architecture)" = "$architecture"
+            test "$(dpkg-deb -f "$package" Version)" = "$version"
+            cp "$package" "$stage/"
+          done
+          git rev-parse 'HEAD^{tree}' > "$stage/source-tree"
+          (cd "$stage" && sha256sum -- *.deb > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        with:
+          name: qualified-radio-debs-debian13-${{ matrix.arch }}
+          path: ${{ runner.temp }}/qualified-radio-debs/
+          if-no-files-found: error
+          compression-level: 0
 
   required:
     name: Required quality gate
