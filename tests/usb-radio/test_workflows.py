@@ -1059,6 +1059,7 @@ sleep() { :; }
                 os.environ,
                 PATH=str(commands) + os.pathsep + os.environ["PATH"],
                 GH_TOKEN="test-token",
+                GITHUB_ACTION_PATH=str(ROOT / "actions/dispatch-package-index"),
                 GH_LOG=str(args_log),
                 GH_BODY=str(body_log),
                 PACKAGE_REPOSITORY="cpeter1207/rate_adjusting_pcm_ring",
@@ -1115,6 +1116,25 @@ sleep() { :; }
                         json.loads(body_log.read_text())["client_payload"]["repository"],
                         f"cpeter1207/{repository}",
                     )
+            for repository, tag, accepted in (
+                ("rpt-advanced-network-services", "asl/v0.1.0-alpha8", True),
+                ("rpt-advanced-DSP", "librptadvdtmf/v0.1.0-alpha4", True),
+                ("rpt-advanced-hardware", "librptadvradio/v0.1.0-alpha17", True),
+                ("rpt-advanced-language-packs", "en-us/v1.0.1", True),
+                ("rpt-advanced-media", "librptadvmorse/v0.1.0-alpha2", True),
+                ("rpt_advanced", "management/v0.1.0-alpha5", True),
+                ("rpt-advanced-network-services", "librptadvdtmf/v0.1.0-alpha4", False),
+            ):
+                with self.subTest(repository=repository, tag=tag):
+                    body_log.unlink(missing_ok=True)
+                    result = subprocess.run(
+                        ["bash", "-c", script], capture_output=True, text=True,
+                        env=dict(environment, PACKAGE_REPOSITORY=f"cpeter1207/{repository}", PACKAGE_TAG=tag),
+                    )
+                    self.assertEqual(result.returncode, 0 if accepted else 2, result.stderr)
+                    self.assertEqual(body_log.exists(), accepted)
+                    if accepted:
+                        self.assertEqual(json.loads(body_log.read_text())["client_payload"]["tag"], tag)
 
 
 if __name__ == "__main__":
