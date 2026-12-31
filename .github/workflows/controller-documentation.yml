@@ -42,20 +42,28 @@ jobs:
           make docs
           mkdir -p build/docs/html/rust
           cp -a target/doc/. build/docs/html/rust/
-      - name: Include grouped PCM documentation in the controller site
+      - name: Publish grouped library API references
         if: hashFiles('components/rate_adjusting_pcm_ring/Doxyfile') != ''
         shell: bash
         run: |
           set -euo pipefail
-          source_dir=$(mktemp -d)
-          trap 'rm -rf "$source_dir"' EXIT
-          git -c safe.directory="$PWD" archive HEAD:components/rate_adjusting_pcm_ring | tar -x -C "$source_dir"
-          make -C "$source_dir" docs
-          destination=build/docs/html/components/rate_adjusting_pcm_ring
-          mkdir -p "$destination/rust"
-          cp -a "$source_dir/build/doxygen/html/." "$destination/"
-          cp -a "$source_dir/target/doc/." "$destination/rust/"
-          test -s "$destination/index.html"
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          shopt -s nullglob
+          for project in components/*/Doxyfile services/api/components/*/Doxyfile; do
+            directory=${project%/Doxyfile}
+            library=${directory##*/}
+            source_dir=$scratch/$library
+            mkdir "$source_dir"
+            git -c safe.directory="$PWD" archive "HEAD:$directory" | tar -x -C "$source_dir"
+            make -C "$source_dir" docs
+            destination=build/docs/html/components/$library
+            mkdir -p "$destination/rust"
+            cp -a "$source_dir/build/doxygen/html/." "$destination/"
+            cp -a "$source_dir/target/doc/." "$destination/rust/"
+            test -s "$destination/index.html"
+            compgen -G "$destination/rust/*/index.html" > /dev/null
+          done
       - uses: actions/configure-pages@v6
         with:
           enablement: true
