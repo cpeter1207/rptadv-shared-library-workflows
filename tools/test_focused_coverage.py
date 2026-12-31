@@ -98,7 +98,9 @@ class FocusedCoverage(unittest.TestCase):
             "export RUSTUP_TOOLCHAIN=nightly-2025-06-24",
             'export CARGO_LLVM_COV_TARGET_DIR="$CARGO_TARGET_DIR"',
             "llvm-cov show-env --branch --export-prefix",
-            'cargo test --locked --release -p "$PACKAGE" "$TEST_FILTER"',
+            'if [[ "$PACKAGE" == rptadv-private-phone-host ]]; then',
+            'feature_args=(--features native-fixtures)',
+            'cargo test --locked --release -p "$PACKAGE" "${feature_args[@]}" "$TEST_FILTER"',
         ]:
             self.assertTrue(required in source, required)
 
