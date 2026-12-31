@@ -80,7 +80,7 @@ jobs:
             tar -xzf "${archives[0]}" -C "$stage"
             cd "$stage/$directory"
             DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
-            RPT_ADVANCED_LIBDIR="$PWD/build" make --assume-old=rust-build --assume-old=sherpa-build install-check product-surface
+            RPTADV_REUSE_NATIVE_RELEASE=1 RPT_ADVANCED_LIBDIR="$PWD/build" make --assume-old=rust-build --assume-old=sherpa-build install-check product-surface
       - name: Collect the native Debian packages
         env:
           EXTERNAL_SIP: ${{ steps.shared-dependencies.outputs.external-sip }}
@@ -104,10 +104,21 @@ jobs:
           set -euo pipefail
           bundle="$RUNNER_TEMP/native-release"
           mkdir "$bundle"
+          installed=$(mktemp -d)
+          trap 'rm -rf -- "$installed"' EXIT
+          for deb in .work/package-source/*.deb; do
+            case "$deb" in *-dbgsym_*) continue ;; esac
+            dpkg-deb -x "$deb" "$installed"
+          done
+          build_id() { readelf -n "$1" | awk '/Build ID:/{print $3}'; }
           cd .work/package-source/rpt_advanced-*/target/release
           files=(rpt-advanced rpt-advanced-cli sherpa-speech librptadv_product.so librptadv_*_adapter.so)
           for file in "${files[@]}"; do
-            readelf -h "$file" >/dev/null
+            mapfile -t matches < <(find "$installed/usr" -type f \( -name "$file" -o -name "$file.[0-9]*" \))
+            test "${#matches[@]}" -eq 1
+            id=$(build_id "$file")
+            [[ $id =~ ^[0-9a-f]+$ && $id == "$(build_id "${matches[0]}")" ]]
+            printf '%s matches packaged build ID %s\n' "$file" "$id"
           done
           sha256sum "${files[@]}" > "$bundle/SHA256SUMS"
           git -c safe.directory="$GITHUB_WORKSPACE" -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}' > "$bundle/source-tree"
