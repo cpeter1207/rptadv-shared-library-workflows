@@ -172,6 +172,8 @@ runs:
             fi
           }
           for specification in \
+            'rpt-advanced-gpiod-adapter librptadv-system-gpiod1 librptadv-system-gpiod-dev librptadv_gpiod_adapter.so.1 rptadv-system-gpiod/rptadv_gpiod_adapter.h' \
+            'rpt-advanced-hwmon-adapter librptadv-system-hwmon1 librptadv-system-hwmon-dev librptadv_hwmon_adapter.so.1 rptadv-system-hwmon/rptadv_hwmon_adapter.h' \
             'rpt-advanced-jitter-adapter librptadv-system-jitter1 librptadv-system-jitter-dev librptadv_jitter_adapter.so.1 rptadv-system-jitter/rptadv_jitter_adapter.h' \
             'rpt-advanced-resolver-adapter librptadv-system-resolver1 librptadv-system-resolver-dev librptadv_resolver_adapter.so.1 rptadv-system-resolver/rptadv_resolver_adapter.h' \
             'librptadvradio librptadvradio5 librptadvradio-dev librptadvradio.so.5 rptadvradio/rptadvradio.h' \
