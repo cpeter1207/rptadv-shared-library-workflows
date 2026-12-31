@@ -2,8 +2,10 @@
 set -euo pipefail
 case "$ARCH" in amd64|arm64) ;; *) exit 1;; esac
 test "$(dpkg --print-architecture)" = "$ARCH"
-tree=$(git -C "$CHECKOUT" rev-parse 'HEAD^{tree}')
-git -C "$CHECKOUT" diff --quiet HEAD --
+checkout=$(realpath -- "$CHECKOUT")
+# A container runner can mount the checkout under a different UID.
+tree=$(git -c safe.directory="$checkout" -C "$checkout" rev-parse 'HEAD^{tree}')
+git -c safe.directory="$checkout" -C "$checkout" diff --quiet HEAD --
 source_dir=$(realpath "${SOURCE_DIRECTORY:-$CHECKOUT/build}")
 stage=$(mktemp -d "$RUNNER_TEMP/verified-debs.XXXXXXXX")
 shopt -s nullglob
