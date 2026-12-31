@@ -842,7 +842,7 @@ class ReleaseIntake(unittest.TestCase):
     def test_paired_resolver_pins_only_two_exact_public_manifests(self):
         stage = self.module()
         controller = "cpeter1207/rpt_advanced"
-        watchdog = "cpeter1207/rpt-advanced-watchdog"
+        watchdog = controller + "/watchdog"
         tags = ("v0.1.0-alpha36", "v0.1.0-alpha4")
 
         def response(repository, tag):
@@ -854,18 +854,22 @@ class ReleaseIntake(unittest.TestCase):
                     "name": "release-manifest.json",
                     "browser_download_url": f"https://github.com/{repository}/releases/download/{tag}/release-manifest.json",
                     "size": 1,
-                    "digest": "sha256:" + ("a" if repository == controller else "b") * 64,
+                    "digest": "sha256:" + ("b" if tag.startswith("watchdog/") else "a") * 64,
                 }],
             }
 
         with patch.object(stage, "exact_release", side_effect=response) as fetch:
             cohort = stage.resolve_pair(controller, *tags)
-            self.assertEqual([(controller, tags[0]), (watchdog, tags[1])],
+            self.assertEqual([(controller, tags[0]), (controller, "watchdog/" + tags[1])],
                              [call.args for call in fetch.call_args_list])
         self.assertEqual(cohort, {
             controller: {"tag": tags[0], "manifest_digest": "sha256:" + "a" * 64},
-            watchdog: {"tag": tags[1], "manifest_digest": "sha256:" + "b" * 64},
+            watchdog: {"tag": "watchdog/" + tags[1], "manifest_digest": "sha256:" + "b" * 64},
         })
+        with patch.object(stage, "exact_release", side_effect=response):
+            self.assertEqual(stage.resolve_pair(controller, tags[0], "watchdog/" + tags[1]), cohort)
+            with self.assertRaisesRegex(ValueError, "both release tags"):
+                stage.resolve_pair(controller, tags[0], "management/" + tags[1])
         for choice in ("cpeter1207/rpt-advanced-lang-it", watchdog):
             with self.assertRaisesRegex(ValueError, "exact controller"):
                 stage.resolve_pair(choice, *tags)
