@@ -64,7 +64,8 @@ jobs:
           case "$checkout" in
             .)
               [[ "$GITHUB_REPOSITORY" == cpeter1207/rpt_advanced && "$UNIT" =~ ^(controller-(package|verify)|pcm-ring)$ ]]
-              path=target/.sccache ;;
+              path=target/.sccache
+              if [[ "$UNIT" == pcm-ring ]]; then path=./target/.sccache; fi ;;
             production|"gateways/$UNIT"|"components/$UNIT")
               path="$checkout/target/.sccache" ;;
             *) exit 1 ;;
