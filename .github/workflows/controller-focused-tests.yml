@@ -70,6 +70,10 @@ jobs:
           if [[ -f /usr/include/rptadv_gateway_pcm_v1.h ]]; then
             export RPTADV_GATEWAY_PCM_INCLUDE=/usr/include
           fi
+          feature_args=()
+          if [[ "$PACKAGE" == rptadv-private-phone-host ]]; then
+            feature_args=(--features native-fixtures)
+          fi
           case "$CHECK" in
             integration) env -u RPT_ADVANCED_LIBDIR make integration ;;
             preflight) make -j2 lint static-analysis ;;
@@ -83,19 +87,19 @@ jobs:
               cargo llvm-cov clean --workspace
               if [[ "$PACKAGE" != rpt-advanced-core ]]; then make rust-build; fi
               export LIBRARY_PATH="$CARGO_TARGET_DIR/release${LIBRARY_PATH:+:$LIBRARY_PATH}"
-              selected=$(cargo test --locked --release -p "$PACKAGE" "$TEST_FILTER" -- --list)
+              selected=$(cargo test --locked --release -p "$PACKAGE" "${feature_args[@]}" "$TEST_FILTER" -- --list)
               grep -q ': test$' <<< "$selected"
               test_status=0
-              cargo test --locked --release -p "$PACKAGE" "$TEST_FILTER" || test_status=$?
+              cargo test --locked --release -p "$PACKAGE" "${feature_args[@]}" "$TEST_FILTER" || test_status=$?
               mkdir -p build/coverage
               cargo llvm-cov report --release --json --output-path build/coverage/focused.json
               exit "$test_status"
               ;;
             tests)
               if [[ "$PACKAGE" != rpt-advanced-core ]]; then make rust-build; fi
-              selected=$(cargo test --locked -p "$PACKAGE" "$TEST_FILTER" -- --list)
+              selected=$(cargo test --locked -p "$PACKAGE" "${feature_args[@]}" "$TEST_FILTER" -- --list)
               grep -q ': test$' <<< "$selected"
-              RUST_BACKTRACE=1 cargo test --locked -p "$PACKAGE" "$TEST_FILTER"
+              RUST_BACKTRACE=1 cargo test --locked -p "$PACKAGE" "${feature_args[@]}" "$TEST_FILTER"
               ;;
           esac
       - uses: actions/upload-artifact@v7
