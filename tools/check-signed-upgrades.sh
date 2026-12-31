@@ -21,6 +21,7 @@ snapshot() {
 mapfile -t rows < <(printf '%s\n' "$PACKAGES" | sed '/^[[:space:]]*$/d')
 (( ${#rows[@]} > 0 ))
 declare -A baseline_versions
+locale_packages=()
 use_snapshot "$BASELINE"
 for row in "${rows[@]}"; do
     read -r version runtime sdk extra <<< "$row"
@@ -30,6 +31,9 @@ for row in "${rows[@]}"; do
     else
         case "$runtime" in
             rpt-advanced-api|rpt-advanced-management|rpt-advanced-watchdog|rpt-advanced-console|rpt-advanced-defaults|rpt-advanced-doc) ;;
+            rpt-advanced-lang-*)
+                [[ $runtime =~ ^rpt-advanced-lang-[a-z]{2}(-[a-z]{2,4})?$ ]]
+                locale_packages+=("$runtime") ;;
             *) echo "Unrecognized standalone package: $runtime" >&2; exit 1 ;;
         esac
     fi
@@ -66,3 +70,19 @@ for row in "${rows[@]}"; do
     diff -u /tmp/rpt-before /tmp/rpt-after
     printf '%s %s: %s -> %s; all other installed packages unchanged\n' "$EXPECTED_ARCH" "$runtime" "${baseline_versions[$runtime]:-first installation}" "$version"
 done
+
+if (( ${#locale_packages[@]} )); then
+    use_snapshot "$BASELINE"
+    for runtime in "${locale_packages[@]}"; do
+        old=${baseline_versions[$runtime]}
+        current=$(version_of "$runtime")
+        dpkg --compare-versions "$current" gt "$old"
+        snapshot "$runtime" "" > /tmp/rpt-before
+        apt-get install -y --allow-downgrades --no-install-recommends "$runtime=$old"
+        apt-get check
+        test "$(version_of "$runtime")" = "$old"
+        snapshot "$runtime" "" > /tmp/rpt-after
+        diff -u /tmp/rpt-before /tmp/rpt-after
+        printf '%s %s: rollback %s -> %s; all other installed packages unchanged\n' "$EXPECTED_ARCH" "$runtime" "$current" "$old"
+    done
+fi
