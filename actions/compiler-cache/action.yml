@@ -38,7 +38,7 @@ runs:
           BASE=$digest
         fi
         target=rust-cache
-        if [[ "$COMPONENT" == rptadv-ffmpeg-adapter ]]; then target=direct-cc-cache; fi
+        case "$COMPONENT" in rptadv-ffmpeg-adapter|pcm-ring) target=direct-cc-cache ;; esac
         docker build --target "$target" --label "org.rptadvanced.compiler-cache.base=$BASE" --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
         echo "image=$compiler_image" >> "$GITHUB_OUTPUT"
         echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
