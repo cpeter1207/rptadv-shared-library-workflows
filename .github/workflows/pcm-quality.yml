@@ -236,7 +236,7 @@ jobs:
 
   documentation:
     if: >-
-      !inputs.fast_only &&
+      inputs.source-directory == '.' && !inputs.fast_only &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
     needs: required
