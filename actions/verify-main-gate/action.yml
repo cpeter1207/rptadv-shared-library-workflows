@@ -1,10 +1,16 @@
 name: Verify previously tested main revision
 description: Require a merged main revision whose pull request passed both complete production gates.
 
+outputs:
+  head:
+    description: Head commit of the verified merged pull request
+    value: ${{ steps.gates.outputs.head }}
+
 runs:
   using: composite
   steps:
-    - name: Verify merged source and completed pull-request gates
+    - id: gates
+      name: Verify merged source and completed pull-request gates
       shell: bash
       env:
         GH_TOKEN: ${{ github.token }}
@@ -44,3 +50,4 @@ runs:
             .status == "completed" and .conclusion == "success"
           ' <<< "$checks"
         done
+        echo "head=$head" >> "$GITHUB_OUTPUT"
