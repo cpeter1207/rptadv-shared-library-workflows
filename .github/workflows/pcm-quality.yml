@@ -188,7 +188,7 @@ jobs:
             QUALITY_IMAGE="$QUALITY_IMAGE" quality-image
           echo "QUALITY_IMAGE=$QUALITY_IMAGE" >> "$GITHUB_ENV"
       - id: compiler
-        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@cb7cffd40e61a881f58ece4e9386f2845fa680f4
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@7fc299931f214b1cabc06d33b9c43884c9471103
         with:
           image: ${{ env.QUALITY_IMAGE }}
           checkout: .
