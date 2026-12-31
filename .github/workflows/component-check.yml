@@ -82,27 +82,9 @@ jobs:
         with:
           checkout: ${{ steps.setup.outputs.checkout }}
           image: ${{ steps.compiler.outputs.image }}
-      - name: Retain compiler outputs for the reviewed main revision
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-compiler-cache@8002fb3fdeb0c89e4a4a78a5f5da75fcbee65380
         if: inputs.share-compiler-cache && inputs.phase == 'native' && !inputs.catalog && github.event.pull_request.head.repo.full_name == github.repository
-        id: export
-        env:
-          CHECKOUT: ${{ steps.setup.outputs.checkout }}
-        run: |
-          set -euo pipefail
-          cache="$CHECKOUT/target/.sccache"
-          test "$(realpath -e "$cache")" = "$GITHUB_WORKSPACE/$cache"
-          if test -z "$(find "$cache" -type f -print -quit)"; then exit 0; fi
-          test -z "$(find "$cache" ! -type d ! -type f -print -quit)"
-          mkdir cache-transfer
-          cp -al "$cache" cache-transfer/entries
-          cp qualified/source-tree cache-transfer/source-tree
-          printf '%s\n' "$CHECKOUT" > cache-transfer/checkout
-          echo 'ready=true' >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v7
-        if: steps.export.outputs.ready == 'true'
         with:
-          name: compiler-${{ inputs.component }}-${{ inputs.arch }}
-          path: cache-transfer/
-          if-no-files-found: error
-          retention-days: 7
-          compression-level: 0
+          checkout: ${{ steps.setup.outputs.checkout }}
+          component: ${{ inputs.component }}
+          arch: ${{ inputs.arch }}

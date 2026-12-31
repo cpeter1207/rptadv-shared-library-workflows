@@ -1,0 +1,39 @@
+name: Retain compiler outputs for a reviewed main build
+description: Transfer a qualified PR's compiler entries to the main-branch cache job.
+inputs:
+  checkout:
+    description: Relative source directory containing target/.sccache
+    required: true
+  component:
+    description: Cache name for this compilation unit
+    required: true
+  arch:
+    description: Native compiler architecture
+    required: true
+runs:
+  using: composite
+  steps:
+    - id: stage
+      shell: bash
+      env:
+        CHECKOUT: ${{ inputs.checkout }}
+      run: |
+        set -euo pipefail
+        root=$(realpath -e "$CHECKOUT")
+        cache="$root/target/.sccache"
+        test "$(realpath -e "$cache")" = "$cache"
+        if test -z "$(find "$cache" -type f -print -quit)"; then exit 0; fi
+        test -z "$(find "$cache" ! -type d ! -type f -print -quit)"
+        mkdir cache-transfer
+        cp -al "$cache" cache-transfer/entries
+        git -c safe.directory="$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}' > cache-transfer/source-tree
+        printf '%s\n' "$CHECKOUT" > cache-transfer/checkout
+        echo 'ready=true' >> "$GITHUB_OUTPUT"
+    - uses: actions/upload-artifact@v7
+      if: steps.stage.outputs.ready == 'true'
+      with:
+        name: compiler-${{ inputs.component }}-${{ inputs.arch }}
+        path: cache-transfer/
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0

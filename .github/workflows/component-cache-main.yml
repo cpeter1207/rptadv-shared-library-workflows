@@ -55,8 +55,14 @@ jobs:
           test -d cache-transfer/entries
           test -z "$(find cache-transfer ! -type f ! -type d -print -quit)"
           checkout=$(cat cache-transfer/checkout)
-          case "$checkout" in production|"gateways/$UNIT"|"components/$UNIT") ;; *) exit 1 ;; esac
-          path="$checkout/target/.sccache"
+          case "$checkout" in
+            .)
+              [[ "$GITHUB_REPOSITORY" == cpeter1207/rpt_advanced && "$UNIT" =~ ^controller-(package|verify)$ ]]
+              path=target/.sccache ;;
+            production|"gateways/$UNIT"|"components/$UNIT")
+              path="$checkout/target/.sccache" ;;
+            *) exit 1 ;;
+          esac
           mkdir -p "$checkout/target"
           mv cache-transfer/entries "$path"
           printf 'path=%s\n' "$path" >> "$GITHUB_OUTPUT"

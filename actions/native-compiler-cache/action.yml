@@ -4,6 +4,10 @@ inputs:
   component:
     required: true
     description: Name of the component being compiled
+  share-on-main:
+    required: false
+    default: 'false'
+    description: Restore compiler outputs promoted from merged controller builds
   lane:
     required: false
     default: build
@@ -13,6 +17,8 @@ runs:
   steps:
     - shell: bash
       id: setup
+      env:
+        SHARE_ON_MAIN: ${{ inputs.share-on-main }}
       run: |
         set -euo pipefail
         if ! command -v sccache >/dev/null; then
@@ -21,12 +27,26 @@ runs:
         fi
         echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
         echo "RUSTC_WRAPPER=$(command -v sccache)" >> "$GITHUB_ENV"
-        echo "SCCACHE_DIR=$RUNNER_TEMP/rpt-compiler-cache" >> "$GITHUB_ENV"
+        cache="$RUNNER_TEMP/rpt-compiler-cache"
+        if [[ "$SHARE_ON_MAIN" == true ]]; then
+          cache="$GITHUB_WORKSPACE/target/.sccache"
+          mkdir -p "$cache"
+        fi
+        echo "SCCACHE_DIR=$cache" >> "$GITHUB_ENV"
         echo 'SCCACHE_CACHE_SIZE=768M' >> "$GITHUB_ENV"
     - uses: actions/cache@v4
+      if: inputs.share-on-main != 'true'
       with:
         path: ${{ runner.temp }}/rpt-compiler-cache
         key: native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ inputs.lane }}-${{ github.sha }}-${{ github.run_attempt }}
         restore-keys: |
           native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ inputs.lane }}-
           native-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-
+    - uses: actions/cache@v4
+      if: inputs.share-on-main == 'true'
+      with:
+        path: target/.sccache
+        key: sccache-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ inputs.lane }}-pr-${{ github.sha }}-${{ github.run_attempt }}
+        restore-keys: |
+          sccache-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-${{ inputs.lane }}-check-native-main-
+          sccache-v1-${{ steps.setup.outputs.arch }}-${{ inputs.component }}-
