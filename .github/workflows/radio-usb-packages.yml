@@ -228,7 +228,7 @@ jobs:
           stage="$RUNNER_TEMP/qualified-radio-debs"
           gh run download "$run" -n "qualified-radio-debs-debian13-$arch" -D "$stage"
           test "$(cat "$stage/source-tree")" = "$tree"
-          (cd "$stage" && sha256sum *.deb | cmp - SHA256SUMS)
+          (cd "$stage" && sha256sum -- *.deb | cmp - SHA256SUMS)
           for package in "$stage"/*.deb; do
             test "$(dpkg-deb -f "$package" Architecture)" = "$arch"
             test "$(dpkg-deb -f "$package" Version)" = "$version-1.deb13"

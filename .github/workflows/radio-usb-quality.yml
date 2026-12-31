@@ -141,7 +141,7 @@ jobs:
             cp "$package" "$stage/"
           done
           git rev-parse 'HEAD^{tree}' > "$stage/source-tree"
-          (cd "$stage" && sha256sum *.deb > SHA256SUMS)
+          (cd "$stage" && sha256sum -- *.deb > SHA256SUMS)
       - uses: actions/upload-artifact@v7
         with:
           name: qualified-radio-debs-debian13-${{ matrix.arch }}
