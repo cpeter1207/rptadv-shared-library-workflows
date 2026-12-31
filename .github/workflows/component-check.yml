@@ -44,11 +44,12 @@ jobs:
         run: bash "${{ inputs.standard-debian && 'component-tools/tools/standard-component-check.sh' || 'tools/component-check.sh' }}" setup "$UNIT"
       - id: compiler
         if: ${{ !inputs.catalog }}
-        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@51fd514156d85c7a0f04aaecba42f56f0bfe1d5e
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@ac9300c5b4a6828facb5200bf5474bd2aba2a976
         with:
           image: ${{ steps.setup.outputs.image }}
           checkout: ${{ steps.setup.outputs.checkout }}
           component: ${{ inputs.component }}
+          phase: ${{ inputs.phase }}
       - env:
           UNIT: ${{ inputs.component }}
           PHASE: ${{ inputs.phase }}
