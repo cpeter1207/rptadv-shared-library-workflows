@@ -190,7 +190,7 @@ gh() {
     esac
 }
 """
-        for scenario in ("valid", "wrong-pin", "wrong-digest", "ordinary"):
+        for scenario in ("valid", "wrong-pin", "wrong-digest", "ordinary", "released-codec"):
             with self.subTest(scenario=scenario):
                 root = self.root / scenario
                 output = root / "dependencies/packages"
@@ -205,7 +205,13 @@ gh() {
                     codec_release["assets"][0]["digest"] = "sha256:" + "0" * 64
                 (root / "codec-release").write_text(json.dumps(codec_release))
                 (root / "iax-release").write_text(json.dumps(metadata["librptadviax2"]))
-                if scenario != "ordinary":
+                if scenario == "released-codec":
+                    folder = output / "codec-release"
+                    folder.mkdir()
+                    for name in groups["rptadv-codec-adapters"][3]:
+                        archive = artifacts[name]
+                        (folder / archive.name).write_bytes(archive.read_bytes())
+                elif scenario != "ordinary":
                     for cohort in ("managed-signed", "managed-sdk-compat"):
                         folder = output / cohort
                         folder.mkdir()
@@ -218,9 +224,15 @@ gh() {
                                         env=dict(os.environ, GITHUB_WORKSPACE=str(root),
                                                  MANIFEST_PATH=str(manifest), GITHUB_OUTPUT=str(root / "out")),
                                         text=True, check=False)
-                self.assertEqual(result.returncode == 0, scenario in ("valid", "ordinary"), result.stderr)
+                self.assertEqual(result.returncode == 0, scenario in ("valid", "ordinary", "released-codec"), result.stderr)
                 self.assertEqual(json.loads(manifest.read_text()), pins)
-                if scenario == "valid":
+                if scenario == "released-codec":
+                    remaining = json.loads((output / ".managed-candidate-dependencies.json").read_text())
+                    self.assertEqual(remaining, pins[1:])
+                    for name in groups["rptadv-codec-adapters"][3]:
+                        archive = artifacts[name]
+                        self.assertEqual((output / archive.name).read_bytes(), archive.read_bytes())
+                elif scenario == "valid":
                     self.assertEqual(json.loads((output / ".managed-candidate-dependencies.json").read_text()), [other])
                     for archive in artifacts.values():
                         for folder in (output, output / "bootstrap"):

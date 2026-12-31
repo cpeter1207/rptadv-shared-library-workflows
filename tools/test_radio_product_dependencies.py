@@ -518,6 +518,7 @@ dpkg-deb() { printf '%s\\n' "$TEST_USB_VERSION"; }
                         GITHUB_WORKSPACE=work,
                         APT_LOG=str(log),
                         MANIFEST_PATH=str(manifest),
+                        GITHUB_ACTION_PATH=str(ROOT / ".github/actions/install-shared-dependencies"),
                         TEST_USB_VERSION=version,
                         TEST_KEY_LIST="\n".join(
                             f"pub::::::::::\nfpr:::::::::{fingerprint}:"
