@@ -80,6 +80,7 @@ runs:
         fi
         # The manifest lives in .github/ in either the workspace or a nested
         # production checkout. A source declaring defaults uses signed APT only.
+        bash "$GITHUB_ACTION_PATH/stage-codec-sdk.sh" "$MANIFEST_PATH" "$temporary" "$directory/codec-release"
         control="$(dirname -- "$MANIFEST_PATH")/../debian/control"
         cd "$directory"
         if [[ -f "$GITHUB_WORKSPACE/$control" ]] &&
@@ -108,7 +109,20 @@ runs:
         case "$arch" in amd64|arm64) ;; *) exit 1 ;; esac
         multiarch=$(dpkg-architecture -qDEB_HOST_MULTIARCH)
         signed_download() {
-          apt-get "${options[@]}" -o APT::Get::AllowUnauthenticated=false download "$@"
+          local name
+          local -a remaining=() files
+          for name in "$@"; do
+            files=("$directory/codec-release/${name}_"*.deb)
+            if [[ -f ${files[0]} ]]; then
+              [[ ${#files[@]} == 1 ]]
+              cp "${files[0]}" .
+            else
+              remaining+=("$name")
+            fi
+          done
+          if (( ${#remaining[@]} )); then
+            apt-get "${options[@]}" -o APT::Get::AllowUnauthenticated=false download "${remaining[@]}"
+          fi
         }
         verify_native() {
           local name=$1 relation=$2 required=$3 path=$4
@@ -535,7 +549,7 @@ runs:
       run: |
         set -euo pipefail
         directory="$GITHUB_WORKSPACE/dependencies/packages"
-        if [[ ! -d "$directory/managed-signed" ]]; then
+        if [[ ! -d "$directory/managed-signed" && ! -d "$directory/codec-release" ]]; then
           printf 'manifest=%s\n' "$MANIFEST_PATH" >> "$GITHUB_OUTPUT"
           exit 0
         fi
@@ -543,12 +557,12 @@ runs:
         architecture=$(dpkg --print-architecture)
         case "$architecture" in amd64|arm64) ;; *) exit 1 ;; esac
         for cohort in managed-signed managed-sdk-compat; do
-          (cd "$directory/$cohort" && sha256sum --strict --quiet -c SHA256SUMS)
+          if [[ -d "$directory/$cohort" ]]; then (cd "$directory/$cohort" && sha256sum --strict --quiet -c SHA256SUMS); fi
         done
         repositories=(rptadv-codec-adapters)
-        if jq -e 'any(.[]; .repository == "librptadviax2")' "$MANIFEST_PATH" >/dev/null; then
+        if [[ -d "$directory/managed-signed" ]] && jq -e 'any(.[]; .repository == "librptadviax2")' "$MANIFEST_PATH" >/dev/null; then
           repositories+=(librptadviax2)
-        else
+        elif [[ -d "$directory/managed-signed" ]]; then
           for package in librptadv-iax2-client2 librptadv-iax2-client-dev; do
             cohort=managed-signed
             if [[ $package == *-dev ]]; then cohort=managed-sdk-compat; fi
@@ -561,7 +575,7 @@ runs:
             [.[] | select(.repository == $repository)] |
             if length == 1 then .[0] else error("missing or duplicate managed SDK pin") end
           ' "$MANIFEST_PATH")
-          pin=$(jq -er 'select(keys == ["packages","repository","sha"]) | .sha |
+          pin=$(jq -er 'select((keys == ["packages","repository","sha"]) or (.repository == "rptadv-codec-adapters" and keys == ["packages","repository","sha","signed_archive"])) | .sha |
             select(test("^[0-9a-f]{40}$"))' <<< "$entry")
           case "$repository" in
             rptadv-codec-adapters)
@@ -574,7 +588,9 @@ runs:
               ;;
           esac
           jq -e --argjson expected "$expected" '.packages | sort == $expected' <<< "$entry" >/dev/null
-          version=$(dpkg-deb -f "$directory/managed-signed/${runtime}_"*.deb Version)
+          runtime_dir="$directory/managed-signed"
+          if [[ $repository == rptadv-codec-adapters && -d "$directory/codec-release" ]]; then runtime_dir="$directory/codec-release"; fi
+          version=$(dpkg-deb -f "$runtime_dir/${runtime}_"*.deb Version)
           [[ "$version" =~ ^0\.1\.0~alpha([0-9]+)(-1\.deb13)?$ ]]
           tag="v0.1.0-alpha${BASH_REMATCH[1]}"
           [[ $(gh api "repos/cpeter1207/$repository/commits/$tag" --jq .sha) == "$pin" ]]
@@ -585,6 +601,10 @@ runs:
               *-dev) cohort=managed-sdk-compat ;;
               *) cohort=managed-signed ;;
             esac
+            if [[ $runtime_dir == "$directory/codec-release" ]]; then
+              if [[ -d "$directory/managed-signed" ]]; then cmp "$runtime_dir/${package}_"*.deb "$directory/$cohort/${package}_"*.deb; fi
+              cohort=codec-release
+            fi
             archives=("$directory/$cohort/${package}_"*_"$architecture".deb)
             [[ ${#archives[@]} == 1 && -f "${archives[0]}" && ! -L "${archives[0]}" ]]
             archive=${archives[0]}
@@ -607,7 +627,7 @@ runs:
         done
         filtered="$directory/.managed-candidate-dependencies.json"
         test ! -e "$filtered"
-        jq 'map(select(.repository != "librptadviax2" and .repository != "rptadv-codec-adapters"))' "$MANIFEST_PATH" >"$filtered"
+        jq --arg iax "${repositories[1]:-}" 'map(select(.repository != "rptadv-codec-adapters" and .repository != $iax))' "$MANIFEST_PATH" >"$filtered"
         printf 'manifest=%s\n' "$filtered" >> "$GITHUB_OUTPUT"
         printf 'all-released=%s\n' "$(jq 'length == 0' "$filtered")" >> "$GITHUB_OUTPUT"
     - if: steps.managed-sdk.outputs.all-released != 'true'
