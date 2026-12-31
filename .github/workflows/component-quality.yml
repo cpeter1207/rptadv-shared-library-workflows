@@ -2,6 +2,9 @@ name: Qualify changed components
 on:
   workflow_call:
     inputs:
+      share-compiler-cache:
+        type: boolean
+        default: false
       standard-debian:
         type: boolean
         default: false
@@ -78,6 +81,7 @@ jobs:
     with:
       component: ${{ matrix.component }}
       phase: native
+      share-compiler-cache: ${{ inputs.share-compiler-cache }}
       standard-debian: ${{ inputs.standard-debian }}
       arch: ${{ matrix.arch }}
       catalog: ${{ inputs.catalog }}

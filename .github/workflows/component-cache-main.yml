@@ -1,0 +1,60 @@
+name: Save qualified compiler outputs on main
+on:
+  workflow_call:
+permissions:
+  actions: read
+  contents: read
+  pull-requests: read
+jobs:
+  select:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    outputs:
+      entries: ${{ steps.select.outputs.entries }}
+      run: ${{ steps.quality.outputs.run-id }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - id: quality
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@0c6f91cc3e74cce8553472c1f264aacfbd3a0370
+      - id: select
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.quality.outputs.run-id }}
+        run: |
+          set -euo pipefail
+          entries=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/actions/runs/$RUN/artifacts?per_page=100" |
+            jq -c '[.[].artifacts[] | select(.expired == false) | .name |
+              capture("^compiler-(?<unit>[a-z][a-z0-9-]*)-(?<arch>amd64|arm64)$")]')
+          echo "entries=$entries" >> "$GITHUB_OUTPUT"
+  save:
+    needs: select
+    if: needs.select.outputs.entries != '[]'
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        include: ${{ fromJSON(needs.select.outputs.entries) }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: compiler-${{ matrix.unit }}-${{ matrix.arch }}
+          run-id: ${{ needs.select.outputs.run }}
+          github-token: ${{ github.token }}
+          path: cache-transfer
+      - name: Check the merged tree and stage only compiler entries
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tree=$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$GITHUB_SHA" --jq .tree.sha)
+          test "$(cat cache-transfer/source-tree)" = "$tree"
+          test -d cache-transfer/entries
+          test -z "$(find cache-transfer ! -type f ! -type d -print -quit)"
+          mkdir -p production/target
+          mv cache-transfer/entries production/target/.sccache
+      - uses: actions/cache/save@v4
+        with:
+          path: production/target/.sccache
+          key: sccache-v1-${{ matrix.arch }}-${{ matrix.unit }}-check-native-main-${{ github.sha }}
