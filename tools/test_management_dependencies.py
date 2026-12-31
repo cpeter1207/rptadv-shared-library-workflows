@@ -388,6 +388,17 @@ gh() {
                 dpkg = root / "dpkg"
                 dpkg.write_text(f'#!/bin/sh\n[ "$1" = --print-architecture ] && echo {arch}\n')
                 dpkg.chmod(0o755)
+                providers = ("librptadv-system-jitter1", "librptadv-system-resolver1")
+                (root / ".signed-controller-sdk-pairs").write_text("\n".join(providers) + "\n")
+                for name in providers:
+                    source = root / name
+                    (source / "DEBIAN").mkdir(parents=True)
+                    (source / "DEBIAN/control").write_text(
+                        f"Package: {name}\nVersion: 1.0\nArchitecture: {arch}\n"
+                        "Maintainer: Test <test@example.invalid>\nDescription: fixture\n"
+                    )
+                    subprocess.run(["dpkg-deb", "--build", str(source), str(root / f"{name}_1.0_{arch}.deb")],
+                                   check=True, capture_output=True)
                 for group in ("managed-media", "echo-fixture"):
                     directory = root / group
                     directory.mkdir()
@@ -398,6 +409,12 @@ gh() {
                     check=True, env=dict(os.environ, PATH=str(root) + os.pathsep + os.environ["PATH"]),
                 )
                 for group in ("managed-systemd", "phone-systemd"):
+                    sums = (root / group / "SHA256SUMS").read_text()
+                    for name in providers:
+                        expected = name.endswith("jitter1") or group == "managed-systemd"
+                        filename = f"{name}_1.0_{arch}.deb"
+                        self.assertEqual((root / group / filename).is_file(), expected)
+                        self.assertEqual(filename in sums, expected)
                     args = (root / group / "fake.deb").read_text().splitlines()
                     for package in ("libgsm1", "libspandsp2t64", "libspeex1", "libspeexdsp1",
                                     "systemd", "iproute2", "libtirpc3t64", "libtirpc-common",
