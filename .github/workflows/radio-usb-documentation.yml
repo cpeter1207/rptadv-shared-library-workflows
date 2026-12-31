@@ -30,6 +30,9 @@ jobs:
           repository: cpeter1207/USBRadioPlus
           ref: ${{ inputs.code_ref }}
           fetch-depth: 0
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
+        with:
+          component: usbradioplus
       - name: Install released shared dependencies
         uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
       - name: Trust workspace
