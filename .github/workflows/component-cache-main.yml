@@ -44,7 +44,9 @@ jobs:
           github-token: ${{ github.token }}
           path: cache-transfer
       - name: Check the merged tree and stage only compiler entries
+        id: stage
         env:
+          UNIT: ${{ matrix.unit }}
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
@@ -52,9 +54,13 @@ jobs:
           test "$(cat cache-transfer/source-tree)" = "$tree"
           test -d cache-transfer/entries
           test -z "$(find cache-transfer ! -type f ! -type d -print -quit)"
-          mkdir -p production/target
-          mv cache-transfer/entries production/target/.sccache
+          checkout=$(cat cache-transfer/checkout)
+          case "$checkout" in production|"gateways/$UNIT"|"components/$UNIT") ;; *) exit 1 ;; esac
+          path="$checkout/target/.sccache"
+          mkdir -p "$checkout/target"
+          mv cache-transfer/entries "$path"
+          printf 'path=%s\n' "$path" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/save@v4
         with:
-          path: production/target/.sccache
+          path: ${{ steps.stage.outputs.path }}
           key: sccache-v1-${{ matrix.arch }}-${{ matrix.unit }}-check-native-main-${{ github.sha }}
