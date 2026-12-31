@@ -10,6 +10,9 @@ inputs:
   component:
     description: Package or service within the repository
     required: true
+  phase:
+    description: Build phase whose new compiler outputs will be saved
+    default: build
 outputs:
   image:
     description: Local image with compiler caching enabled
@@ -43,7 +46,8 @@ runs:
     - uses: actions/cache@v4
       with:
         path: ${{ inputs.checkout }}/target/.sccache
-        key: sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ github.sha }}-${{ github.run_attempt }}
+        key: sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ inputs.phase }}-${{ github.sha }}-${{ github.run_attempt }}
         restore-keys: |
+          sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-${{ inputs.phase }}-
           sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-${{ github.job }}-
           sccache-v1-${{ steps.image.outputs.arch }}-${{ inputs.component }}-
