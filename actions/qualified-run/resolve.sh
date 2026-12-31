@@ -1,7 +1,12 @@
 #!/bin/bash
 set -euo pipefail
-git check-ref-format "refs/tags/$TAG"
-commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+if [[ -n $TAG ]]; then
+    git check-ref-format "refs/tags/$TAG"
+    commit=$(git rev-parse --verify "refs/tags/$TAG^{commit}")
+else
+    [[ $GITHUB_EVENT_NAME == push && $GITHUB_REF == refs/heads/main ]]
+    commit=$(git rev-parse --verify "$GITHUB_SHA^{commit}")
+fi
 git merge-base --is-ancestor "$commit" origin/main
 tree=$(git rev-parse "$commit^{tree}")
 head=$(gh api --paginate --slurp "repos/$GITHUB_REPOSITORY/commits/$commit/pulls" |
