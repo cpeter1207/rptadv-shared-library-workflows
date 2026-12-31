@@ -9,6 +9,9 @@ on:
         description: Existing component tag to promote using the reviewed main-branch publisher
         type: string
         default: ''
+    secrets:
+      APT_INDEX_DISPATCH_TOKEN:
+        required: false
 permissions:
   actions: read
   contents: write
@@ -61,3 +64,11 @@ jobs:
           flags=()
           if [[ $COMPONENT_TAG == */v*-* ]]; then flags+=(--prerelease); fi
           gh release create "$COMPONENT_TAG" --verify-tag "${flags[@]}" --title "$COMPONENT_TAG" --notes "$COMPONENT_TAG" release/*
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/dispatch-package-index@main
+        env:
+          INDEX_TOKEN: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+        if: env.INDEX_TOKEN != ''
+        with:
+          token: ${{ secrets.APT_INDEX_DISPATCH_TOKEN }}
+          package-repository: ${{ github.repository }}
+          package-tag: ${{ env.COMPONENT_TAG }}
