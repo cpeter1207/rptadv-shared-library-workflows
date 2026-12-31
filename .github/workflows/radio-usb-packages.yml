@@ -57,6 +57,7 @@ on:
         required: false
 
 permissions:
+  actions: read
   contents: write
   checks: read
   pull-requests: read
@@ -140,6 +141,7 @@ jobs:
         if: env.INDEX_ONLY != 'true'
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
       - name: Require the previously passed pull-request gate
+        id: gates
         if: env.INDEX_ONLY != 'true'
         uses: cpeter1207/rptadv-shared-library-workflows/actions/verify-main-gate@main
       - name: Install ASL3 repository and package tools
@@ -202,7 +204,38 @@ jobs:
         with:
           debian: ${{ matrix.debian }}
           suite: ${{ matrix.suite }}
-      - name: Build USBRadioPlus integration and product packages
+      - name: Restore qualified Debian 13 packages for an ordinary release
+        id: qualified
+        if: env.INDEX_ONLY != 'true' && matrix.debian == '13'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ steps.gates.outputs.head }}
+          REQUESTED_VERSION: ${{ inputs.package_version }}
+          REQUESTED_REVISION: ${{ inputs.package_revision }}
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          if [[ "${REQUESTED_VERSION:-$version}" != "$version" || "$REQUESTED_REVISION" != 1 ]]; then
+            exit 0
+          fi
+          tree=$(git rev-parse 'HEAD^{tree}')
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$HEAD_SHA" --jq .tree.sha)" = "$tree"
+          run=$(gh run list --workflow quality.yml --event pull_request --commit "$HEAD_SHA" --limit 1 \
+            --json databaseId,conclusion --jq '.[] | select(.conclusion == "success") | .databaseId')
+          test -n "$run"
+          arch=$(dpkg --print-architecture)
+          stage="$RUNNER_TEMP/qualified-radio-debs"
+          gh run download "$run" -n "qualified-radio-debs-debian13-$arch" -D "$stage"
+          test "$(cat "$stage/source-tree")" = "$tree"
+          (cd "$stage" && sha256sum *.deb | cmp - SHA256SUMS)
+          for package in "$stage"/*.deb; do
+            test "$(dpkg-deb -f "$package" Architecture)" = "$arch"
+            test "$(dpkg-deb -f "$package" Version)" = "$version-1.deb13"
+            cp "$package" ../
+          done
+          echo restored=true >> "$GITHUB_OUTPUT"
+      - name: Stage USBRadioPlus integration and product packages
         if: env.INDEX_ONLY != 'true'
         id: usbradioplus_build
         run: |
@@ -211,10 +244,12 @@ jobs:
           test -n "$package_version" || package_version=$(cat VERSION)
           asl_version=$(dpkg-query -W -f='${Version}' asl3-asterisk)
           test "$asl_version" = '2:22.9.0+asl3-3.9.3-1.deb${{ matrix.debian }}'
-          dch --newversion "$package_version-${{ inputs.package_revision }}.deb${{ matrix.debian }}" \
-            --distribution "${{ matrix.suite }}" "Build for Debian ${{ matrix.debian }}."
-          dpkg-buildpackage -b -us -uc
-          lintian --fail-on error ../usbradioplus_*.changes
+          if test '${{ steps.qualified.outputs.restored }}' != true; then
+            dch --newversion "$package_version-${{ inputs.package_revision }}.deb${{ matrix.debian }}" \
+              --distribution "${{ matrix.suite }}" "Build for Debian ${{ matrix.debian }}."
+            dpkg-buildpackage -b -us -uc
+            lintian --fail-on error ../usbradioplus_*.changes
+          fi
           mkdir -p package-output
           cp ../usbradioplus_*.deb ../usbradioplus-tune_*.deb \
             ../libusbradioplus-product1_*.deb \
