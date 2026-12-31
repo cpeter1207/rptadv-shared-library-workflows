@@ -457,18 +457,19 @@ def exact_release(repository, tag):
 
 def resolve_pair(repository, tag, watchdog_tag):
     """Pin exactly the controller and watchdog, never a broader release set."""
+    watchdog_version = watchdog_tag.removeprefix("watchdog/")
     require(repository == "cpeter1207/rpt_advanced" and TAG.fullmatch(tag)
-            and TAG.fullmatch(watchdog_tag),
+            and TAG.fullmatch(watchdog_version),
             "Paired intake requires the exact controller publisher and both release tags")
     cohort = {}
-    for publisher, chosen in ((repository, tag), ("cpeter1207/rpt-advanced-watchdog", watchdog_tag)):
-        release = exact_release(publisher, chosen)
+    for key, chosen in ((repository, tag), (f"{repository}/watchdog", f"watchdog/{watchdog_version}")):
+        release = exact_release(repository, chosen)
         manifests = [asset for asset in release["assets"] if asset["name"] == MANIFEST]
         require(not release["draft"] and release["published_at"] and len(manifests) == 1,
-                f"Paired intake requires one public release manifest: {publisher}/{chosen}")
+                f"Paired intake requires one public release manifest: {repository}/{chosen}")
         manifest = manifests[0]
-        asset_digest(manifest, f"https://github.com/{publisher}/releases/download/{chosen}/")
-        cohort[publisher] = {"tag": chosen, "manifest_digest": manifest["digest"]}
+        asset_digest(manifest, f"https://github.com/{repository}/releases/download/{quote(chosen, safe='')}/")
+        cohort[key] = {"tag": chosen, "manifest_digest": manifest["digest"]}
     return cohort
 
 
