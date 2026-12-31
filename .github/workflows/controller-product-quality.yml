@@ -27,14 +27,13 @@ jobs:
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/provision-private-sofia@main
       - name: Check formatting, analysis, and documentation concurrently
         run: make -j3 quality
-  platforms:
-    name: ${{ matrix.task == 'verify' && format('platforms ({0})', matrix.arch) || format('Native package ({0})', matrix.arch) }}
+  packages:
+    name: Native package (${{ matrix.arch }})
     needs: independent
     strategy:
       fail-fast: false
       matrix:
         arch: [amd64, arm64]
-        task: [verify, package]
         include:
           - arch: amd64
             runner: ubuntu-24.04
@@ -50,13 +49,12 @@ jobs:
       - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
         with:
           component: controller
-          lane: ${{ matrix.task }}
+          lane: package
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
         with:
           install: 'true'
-          api-fixture: ${{ matrix.task == 'verify' }}
       - name: Install the native Sofia packages
         if: steps.shared-dependencies.outputs.external-sip != 'true'
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/package-release-sofia@main
@@ -65,8 +63,124 @@ jobs:
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
         run: test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+      - name: Build the native packages from the controller source archive
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
+        with:
+          label: packaging-debian13-${{ matrix.arch }}
+          command: |
+            set -euo pipefail
+            make dist
+            archives=(build/rpt_advanced-*.tar.gz)
+            test "${#archives[@]}" -eq 1
+            directory=$(basename "${archives[0]}" .tar.gz)
+            stage="$GITHUB_WORKSPACE/.work/package-source"
+            mkdir -p "$stage"
+            tar -xzf "${archives[0]}" -C "$stage"
+            cd "$stage/$directory"
+            DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
+            RPTADV_REUSE_NATIVE_RELEASE=1 RPT_ADVANCED_LIBDIR="$PWD/build" make --assume-old=rust-build --assume-old=sherpa-build install-check product-surface
+      - name: Collect the native Debian packages
+        env:
+          EXTERNAL_SIP: ${{ steps.shared-dependencies.outputs.external-sip }}
+        run: |
+          mkdir release-packages source-companions
+          cp .work/package-source/*.deb release-packages/
+          if [ "$EXTERNAL_SIP" != true ]; then
+            cp sofia-packages/*.deb release-packages/
+            if [ "${{ matrix.arch }}" = amd64 ]; then cp sofia-packages/*.tar.gz source-companions/; fi
+          fi
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-debian-build@main
+        with:
+          checkout: .
+          packages: release-packages
+          architecture: ${{ matrix.arch }}
+          source-directory: source-companions
+          source-policy: optional
+      - name: Retain unstripped release binaries for native tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/native-release"
+          mkdir "$bundle"
+          installed=$(mktemp -d)
+          trap 'rm -rf -- "$installed"' EXIT
+          for deb in .work/package-source/*.deb; do
+            case "$deb" in *-dbgsym_*) continue ;; esac
+            dpkg-deb -x "$deb" "$installed"
+          done
+          build_id() { readelf -n "$1" | awk '/Build ID:/{print $3}'; }
+          cd .work/package-source/rpt_advanced-*/target/release
+          files=(rpt-advanced rpt-advanced-cli sherpa-speech librptadv_product.so librptadv_*_adapter.so)
+          for file in "${files[@]}"; do
+            mapfile -t matches < <(find "$installed/usr" -type f \( -name "$file" -o -name "$file.[0-9]*" \))
+            test "${#matches[@]}" -eq 1
+            id=$(build_id "$file")
+            [[ $id =~ ^[0-9a-f]+$ && $id == "$(build_id "${matches[0]}")" ]]
+            printf '%s matches packaged build ID %s\n' "$file" "$id"
+          done
+          sha256sum "${files[@]}" > "$bundle/SHA256SUMS"
+          git -c safe.directory="$GITHUB_WORKSPACE" -C "$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}' > "$bundle/source-tree"
+          dpkg --print-architecture > "$bundle/architecture"
+          tar -cf "$bundle/products.tar" "${files[@]}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: controller-native-${{ github.sha }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native-release
+          retention-days: 3
+          if-no-files-found: error
+  platforms:
+    name: platforms (${{ matrix.arch }})
+    needs: packages
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [amd64, arm64]
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    container: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: cpeter1207/rpt_advanced
+          ref: ${{ github.sha }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
+        with:
+          component: controller
+          lane: verify
+      - name: Install ABI-matched shared dependencies
+        id: shared-dependencies
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
+        with:
+          install: 'true'
+          api-fixture: 'true'
+      - name: Install the native Sofia packages
+        if: steps.shared-dependencies.outputs.external-sip != 'true'
+        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/package-release-sofia@main
+      - name: Verify target architecture
+        id: native-architecture
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: test "$(dpkg --print-architecture)" = "$EXPECTED_ARCH"
+      - uses: actions/download-artifact@v4
+        with:
+          name: controller-native-${{ github.sha }}-${{ matrix.arch }}
+          path: ${{ runner.temp }}/native-release
+      - name: Verify and stage the packaged build outputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="$RUNNER_TEMP/native-release"
+          test "$(cat "$bundle/source-tree")" = "$(git -c safe.directory="$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}')"
+          test "$(cat "$bundle/architecture")" = "$(dpkg --print-architecture)"
+          mkdir -p target/release
+          cd target/release
+          tar -xf "$bundle/products.tar"
+          sha256sum --check "$bundle/SHA256SUMS"
       - name: Stage offline phone systemd prerequisites
-        if: ${{ matrix.task == 'verify' }}
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: phone-systemd-inputs-${{ matrix.arch }}
@@ -75,8 +189,8 @@ jobs:
             "$GITHUB_ACTION_PATH/../../../tools/stage-phone-systemd-apt.sh"
             "$GITHUB_WORKSPACE/dependencies/packages/phone-systemd" libgsm1 libspandsp2t64
       - name: Build, test, and stage installation with resource observations
-        if: ${{ matrix.task == 'verify' }}
         env:
+          RPTADV_REUSE_NATIVE_RELEASE: "1"
           RPTADV_COVERAGE_JOB_CONTAINER: ${{ job.container.id }}
           RPTADV_USE_MANAGED_PHONE_FIXTURES: "true"
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
@@ -90,46 +204,15 @@ jobs:
             fi;
             fi;
             make --assume-old=distcheck platform-verify
-      # Check the source archive before dpkg generates files below debian/.
-      - name: Check the extracted source archive
-        if: ${{ matrix.task == 'package' }}
-        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
-        with:
-          label: source-archive-debian13-${{ matrix.arch }}
-          command: make distcheck
-      - name: Package with resource observations
-        if: ${{ !cancelled() && matrix.task == 'package' && steps.native-architecture.outcome == 'success' }}
-        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
-        with:
-          label: packaging-debian13-${{ matrix.arch }}
-          command: env DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
-      - name: Collect the native Debian packages
-        if: matrix.task == 'package'
-        env:
-          EXTERNAL_SIP: ${{ steps.shared-dependencies.outputs.external-sip }}
-        run: |
-          mkdir release-packages source-companions
-          cp ../*.deb release-packages/
-          if [ "$EXTERNAL_SIP" != true ]; then
-            cp sofia-packages/*.deb release-packages/
-            if [ "${{ matrix.arch }}" = amd64 ]; then cp sofia-packages/*.tar.gz source-companions/; fi
-          fi
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-debian-build@main
-        if: matrix.task == 'package'
-        with:
-          checkout: .
-          packages: release-packages
-          architecture: ${{ matrix.arch }}
-          source-directory: source-companions
-          source-policy: optional
   required:
     name: Required quality gate
     if: always()
-    needs: [independent, platforms]
+    needs: [independent, packages, platforms]
     runs-on: ubuntu-24.04
     steps:
       - name: Require all checks
         env:
           INDEPENDENT: ${{ needs.independent.result }}
+          PACKAGES: ${{ needs.packages.result }}
           PLATFORMS: ${{ needs.platforms.result }}
-        run: test "$INDEPENDENT" = success && test "$PLATFORMS" = success
+        run: test "$INDEPENDENT" = success && test "$PACKAGES" = success && test "$PLATFORMS" = success
