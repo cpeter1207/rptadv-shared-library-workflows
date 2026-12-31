@@ -13,9 +13,10 @@ jobs:
         with:
           repository: cpeter1207/rpt_advanced
           ref: ${{ github.sha }}
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@baf8f08aee34c995d6904ab1ae0988ec4f0426f7
         with:
           component: controller
+          share-on-main: 'true'
           lane: independent
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
@@ -46,9 +47,10 @@ jobs:
         with:
           repository: cpeter1207/rpt_advanced
           ref: ${{ github.sha }}
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@baf8f08aee34c995d6904ab1ae0988ec4f0426f7
         with:
           component: controller
+          share-on-main: 'true'
           lane: package
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
@@ -117,6 +119,12 @@ jobs:
           path: ${{ runner.temp }}/native-release
           retention-days: 3
           if-no-files-found: error
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-compiler-cache@8002fb3fdeb0c89e4a4a78a5f5da75fcbee65380
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          checkout: .
+          component: controller-package
+          arch: ${{ matrix.arch }}
   platforms:
     name: platforms (${{ matrix.arch }})
     needs: packages
@@ -136,9 +144,10 @@ jobs:
         with:
           repository: cpeter1207/rpt_advanced
           ref: ${{ github.sha }}
-      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@baf8f08aee34c995d6904ab1ae0988ec4f0426f7
         with:
           component: controller
+          share-on-main: 'true'
           lane: verify
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
@@ -193,6 +202,12 @@ jobs:
             fi;
             fi;
             make --assume-old=distcheck platform-verify
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-compiler-cache@8002fb3fdeb0c89e4a4a78a5f5da75fcbee65380
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          checkout: .
+          component: controller-verify
+          arch: ${{ matrix.arch }}
   required:
     name: Required quality gate
     if: always()
