@@ -1,6 +1,10 @@
 name: Save qualified compiler outputs on main
 on:
   workflow_call:
+    inputs:
+      workflow:
+        type: string
+        default: quality.yml
 permissions:
   actions: read
   contents: read
@@ -19,6 +23,8 @@ jobs:
           persist-credentials: false
       - id: quality
         uses: cpeter1207/rptadv-shared-library-workflows/actions/qualified-run@0c6f91cc3e74cce8553472c1f264aacfbd3a0370
+        with:
+          workflow: ${{ inputs.workflow }}
       - id: select
         env:
           GH_TOKEN: ${{ github.token }}
@@ -57,8 +63,9 @@ jobs:
           checkout=$(cat cache-transfer/checkout)
           case "$checkout" in
             .)
-              [[ "$GITHUB_REPOSITORY" == cpeter1207/rpt_advanced && "$UNIT" =~ ^controller-(package|verify)$ ]]
-              path=target/.sccache ;;
+              [[ "$GITHUB_REPOSITORY" == cpeter1207/rpt_advanced && "$UNIT" =~ ^(controller-(package|verify)|pcm-ring)$ ]]
+              path=target/.sccache
+              if [[ "$UNIT" == pcm-ring ]]; then path=./target/.sccache; fi ;;
             production|"gateways/$UNIT"|"components/$UNIT")
               path="$checkout/target/.sccache" ;;
             *) exit 1 ;;

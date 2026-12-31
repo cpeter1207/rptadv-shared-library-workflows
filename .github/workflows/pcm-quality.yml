@@ -3,6 +3,10 @@ name: Required quality
 on:
   workflow_call:
     inputs:
+      reuse-debian-library:
+        description: Exercise the same native library built by the Debian package check
+        type: boolean
+        default: false
       source-directory:
         description: Component subtree in the grouped repository
         type: string
@@ -183,9 +187,24 @@ jobs:
           DOCKER_BUILDKIT=1 make SAMPLERATE_ADAPTER_DEB_DIR="$PWD/build/samplerate-adapter-debs" \
             QUALITY_IMAGE="$QUALITY_IMAGE" quality-image
           echo "QUALITY_IMAGE=$QUALITY_IMAGE" >> "$GITHUB_ENV"
+      - id: compiler
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/compiler-cache@7fc299931f214b1cabc06d33b9c43884c9471103
+        with:
+          image: ${{ env.QUALITY_IMAGE }}
+          checkout: .
+          component: pcm-ring
       - name: Build, test, package, and stage installation
+        env:
+          QUALITY_IMAGE: ${{ steps.compiler.outputs.image }}
         run: |
-          if [ "${{ matrix.arch }}" = amd64 ]; then
+          if [ "${{ inputs.reuse-debian-library }}" = true ]; then
+            extra=()
+            if [ "${{ matrix.arch }}" = amd64 ]; then extra+=(EXTRA_QUALITY_TARGETS=coverage); fi
+            RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=1 \
+              sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
+              env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
+              make qualified-platform "${extra[@]}"
+          elif [ "${{ matrix.arch }}" = amd64 ]; then
             RPTADV_CONTAINER_PULL=0 RPTADV_CONTAINER_DOCKER_SOCKET=1 \
               sh tools/run-in-quality-container.sh "$QUALITY_IMAGE" \
               env SAMPLERATE_ADAPTER_DEB_DIR=/workspace/build/samplerate-adapter-debs \
@@ -216,6 +235,17 @@ jobs:
           name: coverage-debian13-amd64
           path: build/coverage
           if-no-files-found: error
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/finish-compiler-cache@cb7cffd40e61a881f58ece4e9386f2845fa680f4
+        with:
+          checkout: .
+          image: ${{ steps.compiler.outputs.image }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/retain-compiler-cache@cb7cffd40e61a881f58ece4e9386f2845fa680f4
+        if: inputs.source-directory != '.' && github.event.pull_request.head.repo.full_name == github.repository
+        with:
+          checkout: .
+          source-ref: ${{ inputs.code_ref || github.sha }}
+          component: pcm-ring
+          arch: ${{ matrix.arch }}
       - name: Remove the disposable quality image
         if: always()
         env:
