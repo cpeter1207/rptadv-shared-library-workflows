@@ -90,26 +90,30 @@ jobs:
             fi;
             fi;
             make --assume-old=distcheck platform-verify
-      # Check the source archive before dpkg generates files below debian/.
-      - name: Check the extracted source archive
-        if: ${{ matrix.task == 'package' }}
-        uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
-        with:
-          label: source-archive-debian13-${{ matrix.arch }}
-          command: make distcheck
-      - name: Package with resource observations
-        if: ${{ !cancelled() && matrix.task == 'package' && steps.native-architecture.outcome == 'success' }}
+      - name: Build the native packages from the controller source archive
+        if: matrix.task == 'package'
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/resource-report@main
         with:
           label: packaging-debian13-${{ matrix.arch }}
-          command: env DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
+          command: |
+            set -euo pipefail
+            make dist
+            archives=(build/rpt_advanced-*.tar.gz)
+            test "${#archives[@]}" -eq 1
+            directory=$(basename "${archives[0]}" .tar.gz)
+            stage="$GITHUB_WORKSPACE/.work/package-source"
+            mkdir "$stage"
+            tar -xzf "${archives[0]}" -C "$stage"
+            cd "$stage/$directory"
+            DEB_BUILD_OPTIONS=nocheck dpkg-buildpackage -us -uc -b
+            RPT_ADVANCED_LIBDIR="$PWD/build" make --assume-old=rust-build --assume-old=sherpa-build install-check product-surface
       - name: Collect the native Debian packages
         if: matrix.task == 'package'
         env:
           EXTERNAL_SIP: ${{ steps.shared-dependencies.outputs.external-sip }}
         run: |
           mkdir release-packages source-companions
-          cp ../*.deb release-packages/
+          cp .work/package-source/*.deb release-packages/
           if [ "$EXTERNAL_SIP" != true ]; then
             cp sofia-packages/*.deb release-packages/
             if [ "${{ matrix.arch }}" = amd64 ]; then cp sofia-packages/*.tar.gz source-companions/; fi
