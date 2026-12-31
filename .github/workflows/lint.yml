@@ -121,7 +121,19 @@ jobs:
             "$(dpkg --print-architecture)" > build/probe/DEBIAN/control
           dpkg-deb --root-owner-group --build build/probe build/debian-source
           tar -C build -czf build/source.tar.gz probe.c
+      - name: Verify Git rejects the simulated foreign-owned checkout
+        env:
+          GIT_TEST_ASSUME_DIFFERENT_OWNER: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: '1'
+        run: |
+          if git rev-parse HEAD 2> "$RUNNER_TEMP/ownership.err"; then exit 1; fi
+          grep -F 'dubious ownership' "$RUNNER_TEMP/ownership.err"
       - uses: ./actions/retain-debian-build
+        env:
+          GIT_TEST_ASSUME_DIFFERENT_OWNER: '1'
+          GIT_CONFIG_GLOBAL: /dev/null
+          GIT_CONFIG_NOSYSTEM: '1'
         with:
           checkout: .
           packages: build/debian-source
