@@ -74,7 +74,8 @@ jobs:
               await writeFile(process.argv[1], new Uint8Array(await response.arrayBuffer()));
             ' "$manual"
             echo "5e746124ad47f14430cd299dfac49504c48946da879fa29a460f236b514536ac  $manual" | sha256sum -c -
-            dpkg --install "$manual"
+            # Debian slim excludes documentation by default. Keep the Help pages.
+            dpkg --path-include=/usr/share/doc/rpt-advanced-doc --path-include=/usr/share/doc/rpt-advanced-doc/* --install "$manual"
           fi
           dpkg --install "$1"
           python3 tests/test_console_package.py --installed
