@@ -1,0 +1,47 @@
+name: Restore qualified USBRadioPlus image packages
+description: Select the three runtime packages from the tested native Debian artifact.
+inputs:
+  source:
+    description: Select current workflow, merged main, or qualified revision.
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Verify merged source before external publication
+      if: inputs.source == 'merged'
+      id: gates
+      uses: cpeter1207/rptadv-shared-library-workflows/actions/verify-main-gate@main
+    - shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        PACKAGE_SOURCE: ${{ inputs.source }}
+        MERGED_HEAD: ${{ steps.gates.outputs.head }}
+      run: |
+        set -euo pipefail
+        tree=$(git rev-parse 'HEAD^{tree}')
+        arch=$(dpkg --print-architecture)
+        version="$(cat VERSION)-1.deb13"
+        run=$GITHUB_RUN_ID
+        if [[ "$PACKAGE_SOURCE" != current ]]; then
+          head=${MERGED_HEAD:-$(git rev-parse HEAD)}
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$head" --jq .tree.sha)" = "$tree"
+          run=$(gh run list --workflow quality.yml --commit "$head" --limit 100 \
+            --json event,databaseId,conclusion --jq \
+            '[.[] | select((.event == "pull_request" or .event == "workflow_dispatch") and .conclusion == "success")][0].databaseId // empty')
+          test -n "$run"
+        fi
+        stage=$(mktemp -d)
+        trap 'rm -rf "$stage"' EXIT
+        gh run download "$run" -n "qualified-radio-debs-debian13-$arch" -D "$stage"
+        test "$(cat "$stage/source-tree")" = "$tree"
+        (cd "$stage" && sha256sum -- *.deb | cmp - SHA256SUMS)
+        mkdir dependencies/qualified-radio
+        for name in usbradioplus usbradioplus-tune libusbradioplus-product1; do
+          packages=("$stage/${name}_"*.deb)
+          test "${#packages[@]}" -eq 1
+          package=${packages[0]}
+          test "$(dpkg-deb -f "$package" Package)" = "$name"
+          test "$(dpkg-deb -f "$package" Architecture)" = "$arch"
+          test "$(dpkg-deb -f "$package" Version)" = "$version"
+          cp "$package" dependencies/qualified-radio/
+        done

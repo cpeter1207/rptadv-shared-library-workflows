@@ -23,43 +23,17 @@ on:
 permissions:
   contents: read
   packages: write
+  actions: read
+  checks: read
+  pull-requests: read
 
 jobs:
   verify:
     if: ${{ !inputs.quality_only && !(github.event_name == 'push' || inputs.publish) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        debian: ['13']
-        architecture:
-          - runner: ubuntu-24.04
-            platform: linux/amd64
-          - runner: ubuntu-24.04-arm
-            platform: linux/arm64
-    runs-on: ${{ matrix.architecture.runner }}
-    steps:
-      - uses: actions/checkout@v7
-        with:
-          ref: ${{ inputs.source_ref || github.sha }}
-      - name: Download released shared dependencies
-        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
-        with:
-          install: 'false'
-      - uses: docker/setup-buildx-action@v4
-      - name: Build and smoke-test installed image natively
-        uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: containers/Dockerfile
-          target: usbradioplus-installed
-          platforms: ${{ matrix.architecture.platform }}
-          build-args: |
-            DEBIAN_VERSION=${{ matrix.debian }}
-            RUN_SMOKE_TEST=1
-          build-contexts: shared_packages=dependencies/packages
-          push: false
-          cache-from: type=gha,scope=verify-${{ matrix.debian }}-${{ matrix.architecture.platform }}
-          cache-to: type=gha,mode=max,scope=verify-${{ matrix.debian }}-${{ matrix.architecture.platform }}
+    uses: ./.github/workflows/radio-usb-image-check.yml
+    with:
+      package_source: ${{ github.ref == 'refs/heads/main' && 'merged' || 'revision' }}
+      source_ref: ${{ inputs.source_ref }}
 
   build:
     if: ${{ !inputs.quality_only && (github.event_name == 'push' || inputs.publish) }}
@@ -83,6 +57,10 @@ jobs:
         uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
         with:
           install: 'false'
+      - name: Restore tested runtime packages
+        uses: cpeter1207/rptadv-shared-library-workflows/actions/restore-radio-image-packages@main
+        with:
+          source: merged
       - uses: docker/setup-buildx-action@v4
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v4
@@ -139,7 +117,9 @@ jobs:
           build-args: |
             DEBIAN_VERSION=${{ matrix.debian }}
             RUN_SMOKE_TEST=1
-          build-contexts: shared_packages=dependencies/packages
+          build-contexts: |
+            shared_packages=dependencies/packages
+            qualified_radio=dependencies/qualified-radio
           push: true
           tags: ${{ steps.tags.outputs.installed }}
           cache-from: type=gha,scope=installed-${{ matrix.debian }}-${{ matrix.architecture.suffix }}

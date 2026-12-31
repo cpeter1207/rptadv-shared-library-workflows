@@ -5,6 +5,10 @@ on:
 
 permissions:
   contents: read
+  actions: read
+  checks: read
+  pull-requests: read
+  packages: read
 
 jobs:
   quality:
@@ -154,6 +158,22 @@ jobs:
           path: ${{ runner.temp }}/qualified-radio-debs/
           if-no-files-found: error
           compression-level: 0
+
+  containers:
+    needs: test
+    uses: ./.github/workflows/radio-usb-image-check.yml
+    with:
+      package_source: current
+
+  container-gate:
+    name: Required container gate
+    needs: containers
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - run: test "$VERIFY_RESULT" = success
+        env:
+          VERIFY_RESULT: ${{ needs.containers.result }}
 
   required:
     name: Required quality gate
