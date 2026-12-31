@@ -16,7 +16,7 @@ jobs:
   documentation:
     name: Build and publish API documentation
     runs-on: ubuntu-24.04
-    container: ${{ inputs.component == 'rptadv-samplerate-adapter' && 'ghcr.io/cpeter1207/rptadv-samplerate-adapter-ci:latest' || 'ghcr.io/cpeter1207/rptadv-portaudio-alsa-adapter-quality:latest' }}
+    container: ghcr.io/cpeter1207/rpt-advanced-quality-debian13:latest
     concurrency:
       group: github-pages
       cancel-in-progress: false
