@@ -7,6 +7,9 @@ inputs:
   component:
     description: Cache name for this compilation unit
     required: true
+  source-ref:
+    description: Original repository revision when the job selects a component subtree
+    default: HEAD
   arch:
     description: Native compiler architecture
     required: true
@@ -17,6 +20,7 @@ runs:
       shell: bash
       env:
         CHECKOUT: ${{ inputs.checkout }}
+        SOURCE_REF: ${{ inputs.source-ref }}
       run: |
         set -euo pipefail
         root=$(realpath -e "$CHECKOUT")
@@ -26,7 +30,7 @@ runs:
         test -z "$(find "$cache" ! -type d ! -type f -print -quit)"
         mkdir cache-transfer
         cp -al "$cache" cache-transfer/entries
-        git -c safe.directory="$GITHUB_WORKSPACE" rev-parse 'HEAD^{tree}' > cache-transfer/source-tree
+        git -c safe.directory="$GITHUB_WORKSPACE" rev-parse --verify --end-of-options "$SOURCE_REF^{tree}" > cache-transfer/source-tree
         printf '%s\n' "$CHECKOUT" > cache-transfer/checkout
         echo 'ready=true' >> "$GITHUB_OUTPUT"
     - uses: actions/upload-artifact@v7
