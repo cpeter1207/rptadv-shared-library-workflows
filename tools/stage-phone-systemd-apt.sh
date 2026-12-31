@@ -26,5 +26,22 @@ fi
 apt-get -o "Dir::Cache::archives=$directory" -o APT::Get::AllowUnauthenticated=false \
     --download-only --reinstall -y --no-install-recommends install \
     systemd libsystemd-shared libapparmor1 adduser iproute2 libtirpc3t64 libtirpc-common "$@"
+# The controller's transitional packages depend on these signed provider
+# runtimes. The offline guest uses dpkg and cannot obtain them itself.
+packages="$directory/.."
+providers=librptadv-system-jitter1
+if [ "${directory##*/}" = managed-systemd ]; then
+    providers="$providers librptadv-system-resolver1"
+fi
+for package in $providers; do
+    if [ -f "$packages/.signed-controller-sdk-pairs" ] &&
+        grep -Fxq "$package" "$packages/.signed-controller-sdk-pairs"; then
+        set -- "$packages/${package}_"*.deb
+        test "$#" -eq 1 && test -f "$1" || exit 1
+        test "$(dpkg-deb -f "$1" Package)" = "$package"
+        test "$(dpkg-deb -f "$1" Architecture)" = "$(dpkg --print-architecture)"
+        cp "$1" "$directory/"
+    fi
+done
 cd "$directory"
 sha256sum ./*.deb >SHA256SUMS

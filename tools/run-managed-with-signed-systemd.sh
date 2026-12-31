@@ -72,8 +72,9 @@ cd "$workspace"
 echo MANAGED_STAGE_REVIEW
 # Preserve the controller's script name, arguments and EXIT cleanup. Report only
 # numeric locations, including the caller when a shared property check fails.
+status=0
 # shellcheck disable=SC2016 # References belong to the inner bash.
-exec /bin/bash -c '
+/bin/bash -c '
     set -E
     report_failure() {
         printf "MANAGED_STAGE_REVIEW_FAILURE line=%d caller=%d status=%d\n" "$1" "$2" "$3" >&2
@@ -81,4 +82,22 @@ exec /bin/bash -c '
     trap "report_failure \$LINENO \"\${BASH_LINENO[0]:-0}\" \$?" ERR
     source "$0"
 ' tests/run_signed_managed_fixture_inside.sh "$arch" "$mode" "$workspace" \
-    /fixture/reviewer /fixture/rpt-advanced-cli /fixture/managed-signed /fixture/profiles
+    /fixture/reviewer /fixture/rpt-advanced-cli /fixture/managed-signed /fixture/profiles || status=$?
+if (( status != 0 )); then
+    # The reviewer removes the transient station at teardown. Its journal still
+    # has the systemd exit status. Keep messages, paths and operator data private.
+    journalctl -b -u rpt-advanced.service -n 50 -o cat --no-pager --quiet 2>/dev/null |
+        awk '
+            /Main process exited,/ && match($0, /status=[0-9]+/) {
+                print "MANAGED_STATION_EXIT " substr($0, RSTART, RLENGTH)
+            }
+            /^rpt-advanced: cannot load required provider / { print "MANAGED_STATION_PROVIDER_LOAD" }
+            /^rpt-advanced: cannot initialize required provider / { print "MANAGED_STATION_PROVIDER_INIT" }
+            /^rpt-advanced: standalone product startup failed$/ { print "MANAGED_STATION_PRODUCT_START" }
+            /error while loading shared libraries:/ { print "MANAGED_STATION_DYNAMIC_LOADER" }
+            /symbol lookup error:/ { print "MANAGED_STATION_SYMBOL_LOOKUP" }
+            /PermissionError: \[Errno 13\]/ { print "MANAGED_STATION_PERMISSION_ERROR" }
+            /FileNotFoundError: \[Errno 2\]/ { print "MANAGED_STATION_MISSING_FILE" }
+        ' || :
+fi
+exit "$status"
