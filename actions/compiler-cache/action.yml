@@ -24,6 +24,7 @@ runs:
       shell: bash
       env:
         BASE: ${{ inputs.image }}
+        COMPONENT: ${{ inputs.component }}
       run: |
         set -euo pipefail
         compiler_image="rpt-compiler-cache:$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
@@ -36,7 +37,9 @@ runs:
           if [[ "$BASE" == *@* ]]; then [[ "${BASE##*@}" == "${digest##*@}" ]]; fi
           BASE=$digest
         fi
-        docker build --label "org.rptadvanced.compiler-cache.base=$BASE" --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
+        target=rust-cache
+        if [[ "$COMPONENT" == rptadv-ffmpeg-adapter ]]; then target=direct-cc-cache; fi
+        docker build --target "$target" --label "org.rptadvanced.compiler-cache.base=$BASE" --build-arg "BASE=$BASE" --tag "$compiler_image" "$GITHUB_ACTION_PATH"
         echo "image=$compiler_image" >> "$GITHUB_OUTPUT"
         echo "arch=$(dpkg --print-architecture)" >> "$GITHUB_OUTPUT"
     - shell: bash
