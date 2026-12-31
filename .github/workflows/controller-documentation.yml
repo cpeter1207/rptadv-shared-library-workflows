@@ -25,6 +25,10 @@ jobs:
         with:
           repository: cpeter1207/rpt_advanced
           ref: ${{ inputs.code_ref }}
+      - uses: cpeter1207/rptadv-shared-library-workflows/actions/native-compiler-cache@main
+        with:
+          component: controller
+          lane: documentation
       - name: Install ABI-matched shared dependencies
         id: shared-dependencies
         uses: cpeter1207/rptadv-shared-library-workflows/.github/actions/install-shared-dependencies@main
