@@ -75,6 +75,25 @@ jobs:
             make check
             make distcheck DISTCHECK_TEST_TARGET=
           fi
+      - name: Retain the source archive that passed distcheck
+        if: matrix.arch == 'amd64'
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(cat VERSION)
+          archive="usbradioplus-$version.tar.xz"
+          stage="$RUNNER_TEMP/qualified-radio-source"
+          mkdir "$stage"
+          cp "dist/$archive" "$stage/"
+          git rev-parse 'HEAD^{tree}' > "$stage/source-tree"
+          (cd "$stage" && sha256sum "$archive" > SHA256SUMS)
+      - uses: actions/upload-artifact@v7
+        if: matrix.arch == 'amd64'
+        with:
+          name: qualified-radio-source
+          path: ${{ runner.temp }}/qualified-radio-source/
+          if-no-files-found: error
+          compression-level: 0
       - name: Upload Debian 13 amd64 coverage
         if: ${{ matrix.verification == 'coverage' && always() }}
         uses: actions/upload-artifact@v7

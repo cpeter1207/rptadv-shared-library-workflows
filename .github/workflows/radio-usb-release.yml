@@ -21,6 +21,7 @@ on:
         value: ${{ jobs.release.outputs.tag_name }}
 
 permissions:
+  actions: read
   contents: write
   checks: read
   pull-requests: read
@@ -48,7 +49,7 @@ jobs:
           set -euo pipefail
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y \
-            ca-certificates wget git gh jq
+            ca-certificates git gh jq
 
       - name: Check out main with complete history
         uses: actions/checkout@v7
@@ -61,19 +62,8 @@ jobs:
         run: git config --global --add safe.directory "$GITHUB_WORKSPACE"
 
       - name: Require the previously passed pull-request gate
+        id: gates
         uses: cpeter1207/rptadv-shared-library-workflows/actions/verify-main-gate@main
-
-      - name: Install released shared dependencies
-        uses: cpeter1207/rptadv-shared-library-workflows/actions/install-shared-dependencies@main
-
-      - name: Install ASL3 repository and build dependencies
-        shell: bash
-        run: |
-          set -euo pipefail
-          wget -q -O /tmp/asl-apt-repos.deb \
-            https://repo.allstarlink.org/public/asl-apt-repos.deb13_all.deb
-          dpkg -i /tmp/asl-apt-repos.deb
-          ./scripts/install-build-deps.sh
 
       - name: Validate release inputs
         id: release_metadata
@@ -105,14 +95,23 @@ jobs:
             exit 1
           fi
 
-      - name: Build and verify release archive
+      - name: Restore the archive from the successful native quality run
         shell: bash
+        env:
+          HEAD_SHA: ${{ steps.gates.outputs.head }}
         run: |
           set -euo pipefail
-          make clean
-          make distcheck DISTCHECK_TEST_TARGET=
-          test -f "dist/usbradioplus-$RELEASE_VERSION.tar.xz"
-          cp "dist/usbradioplus-$RELEASE_VERSION.tar.xz" "dist/$ASSET_BASENAME"
+          tree=$(git rev-parse "$RELEASE_COMMIT^{tree}")
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/commits/$HEAD_SHA" --jq .tree.sha)" = "$tree"
+          run=$(gh run list --workflow quality.yml --event pull_request --commit "$HEAD_SHA" --limit 1 \
+            --json databaseId,conclusion --jq '.[] | select(.conclusion == "success") | .databaseId')
+          test -n "$run"
+          gh run download "$run" -n qualified-radio-source -D qualified
+          test "$(cat qualified/source-tree)" = "$tree"
+          archive="usbradioplus-$RELEASE_VERSION.tar.xz"
+          (cd qualified && sha256sum "$archive" | cmp - SHA256SUMS)
+          mkdir -p dist
+          cp "qualified/$archive" "dist/$ASSET_BASENAME"
           (cd dist && sha256sum "$ASSET_BASENAME" > "$ASSET_BASENAME.sha256")
 
       - name: Publish release tag
