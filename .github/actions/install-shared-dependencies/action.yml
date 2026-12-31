@@ -51,7 +51,11 @@ runs:
         temporary=$(mktemp -d)
         trap 'rm -rf "$temporary"' EXIT
         chmod 0755 "$temporary"
-        repository=https://cpeter1207.github.io/USBRadioPlus
+        # Keep the key, signed indexes and package downloads on one archive revision.
+        revision=$(git ls-remote --exit-code https://github.com/cpeter1207/USBRadioPlus.git refs/heads/apt-repository | cut -f1)
+        [[ $revision =~ ^[0-9a-f]{40}$ ]]
+        repository="https://raw.githubusercontent.com/cpeter1207/USBRadioPlus/$revision"
+        printf 'Using signed project APT snapshot %s\n' "$revision"
         curl --fail --location --silent --show-error --retry 3 --retry-all-errors \
           "$repository/usbradioplus-archive-keyring.gpg" --output "$temporary/key.gpg"
         fingerprints=$(gpg --batch --quiet --show-keys --with-colons "$temporary/key.gpg" |
@@ -64,7 +68,7 @@ runs:
         options=(-o "Dir::Etc::sourcelist=$temporary/sources.list"
           -o Acquire::http::No-Cache=true -o Acquire::https::No-Cache=true
           -o Dir::Etc::sourceparts=- -o "Dir::State::lists=$temporary/lists")
-        apt-get "${options[@]}" update
+        apt-get "${options[@]}" -o APT::Update::Error-Mode=any update
         if [[ -f "${MANIFEST_PATH:-}" ]] &&
           jq -e 'any(.[]; .repository == "librptadvecholink")' "$MANIFEST_PATH" >/dev/null; then
           mkdir -p "$directory/bootstrap"
