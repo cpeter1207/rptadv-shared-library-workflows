@@ -417,7 +417,8 @@ gh() {
                         self.assertEqual(filename in sums, expected)
                     args = (root / group / "fake.deb").read_text().splitlines()
                     for package in ("libgsm1", "libspandsp2t64", "libspeex1", "libspeexdsp1",
-                                    "systemd", "iproute2", "libtirpc3t64", "libtirpc-common",
+                                    "systemd", "iproute2", "libmnl0", "libxtables12",
+                                    "libtirpc3t64", "libtirpc-common",
                                     "--download-only", "APT::Get::AllowUnauthenticated=false"):
                         self.assertIn(package, args)
                     for package in ("dbus", "dbus-daemon", "libopus0", "ffmpeg", "libswresample5"):

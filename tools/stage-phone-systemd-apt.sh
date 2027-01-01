@@ -21,11 +21,11 @@ if [ "${directory##*/}" = managed-systemd ]; then
 fi
 # The quality image's apt configuration uses Debian's signed archive keyring.
 # Fail on unsigned input, and never start any services in the CI job container.
-# Stage iproute2's RPC runtime pair even if installed in the job; the clean
-# sibling may not have either package.
+# Include iproute2 RPC and netlink dependencies even when the outer build
+# container already has them. The isolated guest cannot download missing libraries.
 apt-get -o "Dir::Cache::archives=$directory" -o APT::Get::AllowUnauthenticated=false \
     --download-only --reinstall -y --no-install-recommends install \
-    systemd libsystemd-shared libapparmor1 adduser iproute2 libtirpc3t64 libtirpc-common "$@"
+    systemd libsystemd-shared libapparmor1 adduser iproute2 libmnl0 libxtables12 libtirpc3t64 libtirpc-common "$@"
 # The controller's transitional packages depend on these signed provider
 # runtimes. The offline guest uses dpkg and cannot obtain them itself.
 packages="$directory/.."
