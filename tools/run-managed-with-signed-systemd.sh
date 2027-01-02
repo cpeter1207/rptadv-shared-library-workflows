@@ -54,7 +54,8 @@ if [[ $installed_product == "installed "* && $installed_product != "installed $p
 fi
 codec=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-codec-dev_*.deb Version)
 iax=$(dpkg-deb -f /fixture/managed-sdk-compat/librptadv-iax2-client-dev_*.deb Version)
-for sdk in librptadv-gateway-pcm-dev librptadv-sip-adapter-dev; do
+# Upgrade an installed radio runtime and any exact-pinned development package together.
+for sdk in librptadv-gateway-pcm-dev librptadv-sip-adapter-dev librptadvradio5 librptadvradio-dev; do
     package=(/fixture/managed-sdk-compat/"${sdk}_"*.deb)
     [[ ${#package[@]} == 1 && $(dpkg-deb -f "${package[0]}" Package) == "$sdk" ]]
     installed=$(dpkg-query -W -f='${db:Status-Status} ${Version}' "$sdk" 2>/dev/null || :)

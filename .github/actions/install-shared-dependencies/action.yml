@@ -458,7 +458,10 @@ runs:
                 cd "$temporary/managed-sdk-compat"
                 signed_download librptadv-codec-dev librptadv-iax2-client-dev librptadv-product3 librptadv-resolver-adapter1
                 signed_download librptadv-gateway-pcm-dev librptadv-sip-adapter-dev
-                seal 6
+                # The signed controller may require a newer radio ABI provider than the guest image.
+                provider_pair librptadvradio5 librptadvradio-dev 0.1.0~alpha18 \
+                    librptadvradio.so.5 rptadvradio/rptadvradio.h
+                seal 8
                 sip=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-sip-adapter2_*.deb Version)
                 verify_native librptadv-sip-adapter-dev eq "$sip" usr/include/rptadv-sip-adapter/rptadv_sip_adapter.h
                 pcm=$(dpkg-deb -f "$temporary"/managed-signed/librptadv-gateway-pcm1_*.deb Version)

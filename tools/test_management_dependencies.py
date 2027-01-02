@@ -301,6 +301,10 @@ gh() {
         self.paths["librptadv-gateway-pcm-dev"] = "usr/include/rptadv_gateway_pcm_v1.h"
         self.fixture("librptadv-gateway-pcm-dev", "1.0.0-1")
         self.fixture("librptadv-resolver-adapter1", "0.1.0~alpha37-1")
+        self.paths["librptadvradio5"] = f"{lib}/librptadvradio.so.5"
+        self.paths["librptadvradio-dev"] = "usr/include/rptadvradio/rptadvradio.h"
+        for package in ("librptadvradio5", "librptadvradio-dev"):
+            self.fixture(package, "0.1.0~alpha18-1")
         extra = {
             "librptadvmedia-dev": "usr/include/rptadvmedia/rptadvmedia.h",
             "librptadv-sip-adapter2": f"{lib}/librptadv_sip_adapter.so.2",
@@ -337,7 +341,7 @@ gh() {
     def test_managed_reviews_require_separate_signed_worker_and_gateway_sets(self):
         result = self.download(control=self.managed_inputs(), api_fixture=True, jitter=False)
         self.assertEqual(result.returncode, 0, result.stderr)
-        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 6)):
+        for group, count in (("managed-signed", 21), ("managed-media", 13), ("managed-sdk-compat", 8)):
             directory = self.output / group
             self.assertEqual(len(list(directory.glob("*.deb"))), count)
             manifest = (directory / "SHA256SUMS").read_text().splitlines()
@@ -365,6 +369,18 @@ gh() {
                 self.assertNotEqual(result.returncode, 0)
                 self.assertFalse((self.output / "managed-sdk-compat").exists())
                 self.fixture(package, "4.0.0-1")
+
+    def test_managed_reviews_reject_a_stale_radio_or_unmatched_development_package(self):
+        control = self.managed_inputs()
+        for package in ("librptadvradio5", "librptadvradio-dev"):
+            with self.subTest(package=package):
+                self.output = self.root / package
+                self.output.mkdir()
+                self.fixture(package, "0.1.0~alpha17-1")
+                result = self.download(control=control, api_fixture=True, jitter=False)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertFalse((self.output / "managed-sdk-compat").exists())
+                self.fixture(package, "0.1.0~alpha18-1")
 
     def test_managed_reviews_reject_a_stale_paired_ring(self):
         control = self.managed_inputs()
